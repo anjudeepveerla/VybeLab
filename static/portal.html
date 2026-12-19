@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VybeLab | Student login</title>
+<meta name="description" content="Log in to VybeLab to upload your VybeSchool assignments and see your grades.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23101010'/%3E%3Cpath d='M3 4h2.3L8 10.2 10.7 4H13l-4 8H7z' fill='%23ff8a3d'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/sometype-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top" id="top" hidden>
+  <a class="brand" href="/" aria-label="VybeLab home"><b>VYBELAB</b><span>Powered by<br>VybeSchool</span></a>
+  <div class="who">
+    <div class="who-n"><b id="whoName"></b><span id="whoBatch"></span></div>
+    <button class="btn" id="logout">Log out</button>
+  </div>
+</header>
+<div class="offbar" id="offBar" role="status" hidden></div>
+<main id="app"><p class="loading"><span class="spin"></span>&nbsp; Loading</p></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<template id="tLogin">
+  <section class="login">
+    <div class="login-top">
+      <a class="brand" href="/"><b>VYBELAB</b><span>Powered by<br>VybeSchool</span></a>
+      <a class="back" href="/">&larr; Back to site</a>
+    </div>
+    <form class="card" id="loginForm" novalidate>
+      <p class="kicker">/ Student login</p>
+      <h1>WELCOME BACK</h1>
+      <p>Log in with the username and password that VybeSchool gave you.</p>
+      <label class="field"><span>Username or email</span><input class="input" id="email" name="email" autocomplete="username" required spellcheck="false" autocapitalize="off"></label>
+      <label class="field"><span>Password</span>
+        <span class="pw"><input class="input" id="loginId" name="loginId" type="password" autocomplete="current-password" required spellcheck="false" autocapitalize="off"><button type="button" id="showId" aria-label="Show password">SHOW</button></span>
+      </label>
+      <p class="err" id="loginErr" role="alert" hidden></p>
+      <button class="btn main" id="loginBtn" type="submit">Log in <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg></button>
+      <p class="foot">Forgot your password? Ask your mentor or VybeSchool for a new one.<br>Mentor? <a href="/mentor">Log in here</a>.</p>
+    </form>
+  </section>
+</template>
+
+<script>
+{
+const app = document.getElementById("app");
+const topBar = document.getElementById("top");
+const ARROW = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg>';
+const UPLOAD = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 27V8M12 15l8-8 8 8" stroke-linecap="square"/><path d="M7 25v8h26v-8"/></svg>';
+let me = null;
+let pending = null; // picked file: {name,size,b64,report,nb}
+
+// ---------- working without internet ----------
+// The portal keeps a copy of what it needs on this computer, so a reload or a dropped connection
+// doesn't stop a student: their code, the questions and Python all keep working.
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  keys(prefix) { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(prefix)) out.push(k); } } catch (e) {} return out; },
+};
+const KEEP = /^\/api\/(me|assignments(\/[a-z0-9-]+(\/draft)?)?)$/;   // GETs the portal can show from its saved copy
+const meKey = () => me && (me.username || me.email);   // who this computer's saved copies belong to
+const copyKey = path => path === "/api/me" ? "vl-c:/api/me" : `vl-c:${meKey()}:${path}`;
+const localKey = aid => `vl-d:${meKey()}:${aid}`;          // the student's code, saved on this computer
+const queueKey = () => `vl-q:${meKey()}`;                    // strict-mode reports waiting for the internet
+const UNLOAD = "vl-unload", RELOAD_MS = 10000;
+let resumeAid = null;   // reopened right after a reload: go straight back to the editor
+
+function setOnline(on) {
+  const bar = document.getElementById("offBar");
+  if (!bar) return;
+  bar.hidden = on;
+  if (!on) bar.innerHTML = `<b>You're offline.</b> Keep working: Python still runs and your code is saved on this computer. Submitting will work when the internet is back.`;
+}
+addEventListener("offline", () => setOnline(false));
+addEventListener("online", () => { setOnline(true); flushQueue(); if (ed && ed.dirty) saveDraft(); });
+
+async function sendIntegrity(aid, kind, detail, keepalive) {
+  try {
+    const r = await fetch(`/api/assignments/${encodeURIComponent(aid)}/integrity`, { method: "POST", credentials: "same-origin", keepalive: !!keepalive,
+      headers: { "X-VybeLab": "1", "Content-Type": "application/json" }, body: JSON.stringify({ kind, detail }) });
+    return r.ok ? await r.json() : null;
+  } catch (e) {
+    // no connection: keep it and send it as soon as the internet is back
+    const q = store.get(queueKey()) || [];
+    q.push({ aid, kind, detail, at: Date.now() });
+    store.set(queueKey(), q.slice(-200));
+    setOnline(false);
+    return { queued: true };
+  }
+}
+const queuedLeaves = aid => (store.get(queueKey()) || []).filter(x => x.aid === aid && x.kind === "leave").length;
+let flushing = null;
+function flushQueue() {
+  if (!me || flushing) return flushing || Promise.resolve();
+  flushing = (async () => {
+    let q = store.get(queueKey()) || [];
+    while (q.length) {
+      const x = q[0];
+      try {
+        const r = await fetch(`/api/assignments/${encodeURIComponent(x.aid)}/integrity`, { method: "POST", credentials: "same-origin",
+          headers: { "X-VybeLab": "1", "Content-Type": "application/json" }, body: JSON.stringify({ kind: x.kind, detail: x.detail }) });
+        if (r.status === 401) break;            // logged out: keep it for when they log back in
+      } catch (e) { break; }                     // still offline
+      q = (store.get(queueKey()) || []).slice(1);
+      store.set(queueKey(), q);
+    }
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+setInterval(() => { if (me && (store.get(queueKey()) || []).length) flushQueue(); }, 15000);
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad2 = n => String(n).padStart(2, "0");
+const fmtDate = iso => { try { return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch (e) { return iso; } };
+const fmtSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+const marks = a => a.total + " marks" + (a.bonus ? " +" + a.bonus + " bonus" : "");
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3200);
+}
+
+async function api(path, opts = {}) {
+  const headers = { "X-VybeLab": "1" };
+  if (opts.body) headers["Content-Type"] = "application/json";
+  let r;
+  try {
+    r = await fetch(path, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin" });
+  } catch (e) {
+    setOnline(false);
+    const keep = !opts.method && KEEP.test(path) && store.get(copyKey(path));
+    if (keep) return Object.assign(keep, { _offline: true });
+    throw new Error("You're offline, or VybeLab can't be reached right now. Your code is safe on this computer. Try again when the internet is back.");
+  }
+  setOnline(true);
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  if (r.status === 401 && !opts.isLogin) { me = null; store.del("vl-c:/api/me"); route(); throw new Error(d.error || "Please log in."); }
+  if (!r.ok) throw new Error(d.error || "Something went wrong. Please try again.");
+  if (!opts.method && KEEP.test(path)) {
+    if (path === "/api/me" && !d.user) store.del(copyKey(path)); else store.set(copyKey(path), d);
+  }
+  return d;
+}
+
+function chip(latest, locked) {
+  if (locked && !(latest && latest.status === "graded")) return '<span class="chip lock"><i></i>Locked</span>';
+  if (!latest) return '<span class="chip"><i></i>Not submitted</span>';
+  if (latest.status === "graded") return `<span class="chip graded">Graded${latest.score != null ? " · " + esc(latest.score) : ""}${latest.grade ? " · " + esc(latest.grade) : ""}</span>`;
+  if (latest.status === "returned") return '<span class="chip ret"><i></i>Changes requested</span>';
+  return '<span class="chip sub"><i></i>Submitted · awaiting review</span>';
+}
+
+/* ---------- login ---------- */
+function showLogin() {
+  topBar.hidden = true;
+  document.title = "VybeLab | Student login";
+  app.replaceChildren(document.getElementById("tLogin").content.cloneNode(true));
+  const f = document.getElementById("loginForm"), err = document.getElementById("loginErr"), btn = document.getElementById("loginBtn");
+  const idInput = document.getElementById("loginId"), show = document.getElementById("showId");
+  show.addEventListener("click", () => {
+    const hidden = idInput.type === "password";
+    idInput.type = hidden ? "text" : "password";
+    show.textContent = hidden ? "HIDE" : "SHOW";
+    show.setAttribute("aria-label", hidden ? "Hide login ID" : "Show login ID");
+  });
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    err.hidden = true;
+    const email = f.email.value.trim(), login_id = idInput.value;
+    if (!email || !login_id) { err.textContent = "Enter both your username and your password."; err.hidden = false; return; }
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Logging in';
+    try {
+      await api("/api/login", { method: "POST", body: { username: email, password: login_id }, isLogin: true });
+      me = (await api("/api/me")).user;
+      history.replaceState(null, "", "/portal#/assignments");
+      route();
+    } catch (e2) {
+      err.textContent = e2.message; err.hidden = false;
+      btn.disabled = false; btn.innerHTML = "Log in " + ARROW;
+    }
+  });
+  document.getElementById("email").focus();
+}
+
+/* ---------- assignment list ---------- */
+async function showList() {
+  document.title = "VybeLab | Your assignments";
+  app.innerHTML = '<p class="loading"><span class="spin"></span>&nbsp; Loading assignments</p>';
+  let data;
+  try { data = await api("/api/assignments"); } catch (e) { return fail(e); }
+  const list = data.assignments;
+  const submitted = list.filter(a => a.latest).length;
+  const graded = list.filter(a => a.latest && a.latest.status === "graded");
+  const rank = data.rank ? `#${data.rank}<small style="font-size:.45em;color:var(--dim);letter-spacing:0"> of ${data.ranked} · ${esc(data.score)}% ${esc(data.grade)}</small>` : "—";
+  const back = list.filter(a => a.latest && a.latest.status === "returned").length;
+  app.innerHTML = `<div class="page">
+    <p class="kicker">/ Your assignments</p>
+    <h1 class="h1">Hi, ${esc(me.first_name)}</h1>
+    <p class="lead">${back ? `Your mentor sent ${back} assignment${back > 1 ? "s" : ""} back with changes to make. Open ${back > 1 ? "them" : "it"}, fix it and upload again.` : "Open a day, upload your Jupyter notebook and submit it. Your mentor reviews it and gives you a grade."}</p>
+    <div class="stats">
+      <div class="stat"><b>${submitted}/${list.length}</b><span>Submitted</span></div>
+      <div class="stat"><b>${graded.length}</b><span>Graded</span></div>
+      <div class="stat"><b>${rank}</b><span>Leaderboard rank</span></div>
+    </div>
+    <div class="list">${list.length ? list.map(a => `
+      <a class="row" href="#/a/${esc(a.id)}">
+        <span class="day"><small>DAY</small>${pad2(a.day)}</span>
+        <span><h2>${esc(a.title)}</h2><p class="meta">${a.questions} questions · ${marks(a)}${a.due_at ? " · due " + esc(fmtDate(a.due_at)) : ""}</p></span>
+        ${chip(a.latest, a.locked)}
+        <span class="arrow">${ARROW}</span>
+      </a>`).join("") : '<p class="lead">No assignments yet. Your mentor will add them here.</p>'}
+    </div></div>`;
+}
+
+/* ---------- in-portal Python editor ---------- */
+let mode = "write";
+try { mode = localStorage.getItem("vl-mode") === "upload" ? "upload" : "write"; } catch (e) {}
+let ed = null;   // editor state for the open assignment
+
+const runner = {
+  w: null, ready: null, busy: null, seq: 0, status: "idle", python: "",
+  setStatus(s, msg) {
+    this.status = s;
+    const el = document.getElementById("pyStat");
+    if (!el) return;
+    el.className = "pystat " + s;
+    el.innerHTML = "<i></i>" + esc(msg || (s === "ready" ? `Python ${this.python} ready · runs in your browser, nothing to install` : s === "loading" ? "Starting Python… The first time, your browser loads about 13 MB from VybeLab. After that it starts in a second." : ""));
+  },
+  start() {
+    if (this.ready) return this.ready;
+    this.setStatus("loading");
+    this.w = new Worker("/py-worker.mjs", { type: "module" });
+    this.ready = new Promise((resolve, reject) => {
+      this.w.onmessage = ({ data: d }) => {
+        if (d.type === "ready") { this.python = d.python; this.setStatus("ready"); resolve(); }
+        else if (d.type === "fatal") { this.setStatus("error", "Python couldn't start: " + d.error + ". Reload the page, or use Upload a notebook."); reject(new Error(d.error)); this.reset(); }
+        else if (d.type === "out" && this.busy && d.id === this.busy.id) this.busy.onOut(d.name, d.text);
+        else if (d.type === "done" && this.busy && d.id === this.busy.id) { const b = this.busy; this.busy = null; clearTimeout(b.timer); b.resolve(d); }
+      };
+      this.w.onerror = e => {
+        e.preventDefault();
+        this.setStatus("error", "Python couldn't start in this browser. Try an up-to-date Chrome, Edge, Firefox or Safari, or use Upload a notebook.");
+        reject(new Error("worker error")); this.reset();
+      };
+    });
+    this.ready.catch(() => {});
+    return this.ready;
+  },
+  reset() {
+    if (this.w) this.w.terminate();
+    this.w = null; this.ready = null;
+    const b = this.busy; this.busy = null;
+    if (b) { clearTimeout(b.timer); b.resolve({ status: "stopped", reason: b.reason || "stop" }); }
+  },
+  async run(code, inputs, label, onOut) {
+    await this.start();
+    return new Promise(resolve => {
+      const id = ++this.seq;
+      this.busy = { id, onOut, resolve, timer: setTimeout(() => this.stop("timeout"), 10000) };
+      this.w.postMessage({ type: "run", id, code, inputs, label });
+    });
+  },
+  stop(reason) {
+    if (this.busy) this.busy.reason = reason;
+    this.reset();
+    this.start();   // warm a fresh Python for the next run
+  },
+};
+
+const fmtClock = iso => { try { return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch (e) { return ""; } };
+function setSave(text) { if (ed) ed.saveText = text; document.querySelectorAll(".save-st").forEach(el => (el.textContent = text)); }
+const clipText = s => s.length > 20000 ? s.slice(0, 20000) + "\n[… output shortened]" : s;
+
+function editorCard(q) {
+  return `<section class="qcard" id="qc-${q.n}" data-n="${q.n}">
+    <header><span class="qn">Q${q.n}</span><b>${esc(q.title)}</b><span class="mk">${q.marks} marks${q.bonus ? ` <em style="font-style:normal;color:var(--accent)">+${q.bonus} bonus</em>` : ""}</span></header>
+    ${q.text ? `<div class="qtext">${esc(q.text)}</div>` : ""}
+    <div class="ed"><div class="gut" aria-hidden="true">1</div><textarea class="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code for question ${q.n}" placeholder="# Write your code for Q${q.n} here"></textarea></div>
+    <div class="cbar">
+      <button class="btn main run" type="button">▶ Run</button>
+      <button class="btn stop" type="button" hidden>■ Stop</button>
+      <button class="btn clear" type="button" hidden>Clear output</button>
+      <span class="cnt"></span>
+      <span class="kb">Ctrl + Enter runs · Esc then Tab leaves the box</span>
+    </div>
+    <div class="outp" hidden><pre class="o" aria-live="polite"></pre>
+      <form class="inrow" hidden><label></label><input type="text" autocomplete="off" spellcheck="false" aria-label="Input for the program"><button class="btn" type="submit">Enter</button></form>
+      <p class="stale-note" hidden>You changed the code after running it. Run it again so your mentor sees the new output.</p>
+    </div>
+  </section>`;
+}
+
+function initEditor(a, draft) {
+  const saved = {};
+  ((draft && draft.cells) || []).forEach(c => { if (c && c.n != null) saved[c.n] = c; });
+  ed = { a, cells: {}, dirty: false, timer: null, count: 0 };
+  (a.questions || []).forEach(q => {
+    const s = saved[q.n] || {};
+    const st = ed.cells[q.n] = {
+      n: q.n,
+      code: typeof s.code === "string" ? s.code : "",
+      inputs: Array.isArray(s.inputs) ? s.inputs.map(String) : [],
+      count: Number.isInteger(s.count) ? s.count : null,
+      ran: typeof s.ran === "string" ? s.ran : null,
+      outputs: Array.isArray(s.outputs) ? s.outputs : [],
+    };
+    ed.count = Math.max(ed.count, st.count || 0);
+    wireCard(st);
+  });
+  setSave(draft && draft.updated_at ? "Saved " + fmtClock(draft.updated_at) : "Your code saves automatically as you type.");
+  if (draft && draft.local) {   // code from this computer that hadn't reached VybeLab yet
+    ed.dirty = true; ed.ver = 1;
+    setSave("Restored your latest code from this computer. Saving…");
+    saveDraft();
+  }
+  runner.setStatus(runner.status === "ready" ? "ready" : runner.status === "error" ? "loading" : runner.status);
+  runner.start().catch(() => {});
+}
+
+function cardOf(n) { return document.getElementById("qc-" + n); }
+
+function sizeCode(ta, gut) {
+  ta.style.height = "auto";
+  ta.style.height = Math.max(96, ta.scrollHeight) + "px";
+  const lines = ta.value.split("\n").length;
+  if (gut.dataset.lines !== String(lines)) {
+    gut.dataset.lines = lines;
+    gut.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
+  }
+}
+
+function insertText(ta, text) {
+  ta.focus();
+  let ok = false;
+  try { ok = document.execCommand("insertText", false, text); } catch (e) {}
+  if (!ok) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
+}
+
+function shiftLines(ta, outdent) {
+  const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+  const start = v.lastIndexOf("\n", s - 1) + 1;
+  const endNl = v.indexOf("\n", e > s && v[e - 1] === "\n" ? e - 1 : e);
+  const end = endNl === -1 ? v.length : endNl;
+  const lines = v.slice(start, end).split("\n");
+  const out = lines.map(l => outdent ? l.replace(/^ {1,4}/, "") : "    " + l).join("\n");
+  ta.setSelectionRange(start, end);
+  insertText(ta, out);
+  ta.setSelectionRange(start, start + out.length);
+}
+
+function wireCard(st) {
+  const card = cardOf(st.n);
+  const ta = card.querySelector(".code"), gut = card.querySelector(".gut");
+  ta.value = st.code;
+  sizeCode(ta, gut);
+  ta.addEventListener("input", () => {
+    st.code = ta.value;
+    sizeCode(ta, gut);
+    card.querySelector(".stale-note").hidden = !(st.count != null && st.ran !== st.code);
+    markDirty();
+  });
+  ta.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); runCell(st.n); return; }
+    if (e.key === "Escape") { ta.dataset.esc = "1"; return; }
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (ta.dataset.esc === "1") { delete ta.dataset.esc; return; }
+      e.preventDefault();
+      if (e.shiftKey || ta.value.slice(ta.selectionStart, ta.selectionEnd).includes("\n")) shiftLines(ta, e.shiftKey);
+      else insertText(ta, "    ");
+      return;
+    }
+    delete ta.dataset.esc;
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      const before = ta.value.slice(0, ta.selectionStart);
+      const line = before.slice(before.lastIndexOf("\n") + 1);
+      let indent = line.match(/^[ \t]*/)[0];
+      if (line.replace(/#.*$/, "").trimEnd().endsWith(":")) indent += "    ";
+      insertText(ta, "\n" + indent);
+      return;
+    }
+    if (e.key === "Backspace" && ta.selectionStart === ta.selectionEnd) {
+      const before = ta.value.slice(0, ta.selectionStart);
+      const line = before.slice(before.lastIndexOf("\n") + 1);
+      if (line.length && /^ +$/.test(line) && line.length % 4 === 0) {
+        e.preventDefault();
+        ta.setSelectionRange(ta.selectionStart - 4, ta.selectionStart);
+        let ok = false;
+        try { ok = document.execCommand("delete"); } catch (err) {}
+        if (!ok) { ta.setRangeText("", ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
+      }
+    }
+  });
+  card.querySelector(".run").addEventListener("click", () => runCell(st.n));
+  card.querySelector(".stop").addEventListener("click", () => runner.stop("stop"));
+  card.querySelector(".clear").addEventListener("click", () => { st.outputs = []; st.count = null; st.ran = null; st.inputs = []; renderCell(st); markDirty(); });
+  card.querySelector(".inrow").addEventListener("submit", e => {
+    e.preventDefault();
+    const box = card.querySelector(".inrow input");
+    st.inputs.push(box.value);
+    runCell(st.n, false);
+  });
+  renderCell(st);
+}
+
+function outputsHtml(outputs) {
+  return outputs.map(o => {
+    if (o.output_type === "stream") return `<span class="${o.name === "stderr" ? "stderr" : ""}">${esc(o.text)}</span>`;
+    if (o.output_type === "execute_result") return `<span class="res"><i>Out[${esc(o.execution_count)}]:</i> ${esc((o.data || {})["text/plain"])}\n</span>`;
+    if (o.output_type === "error") return `<span class="e">${esc((o.traceback && o.traceback.length ? o.traceback.join("\n") : `${o.ename}: ${o.evalue}`))}\n</span>`;
+    return "";
+  }).join("");
+}
+
+function renderCell(st) {
+  const card = cardOf(st.n);
+  if (!card) return;
+  const outp = card.querySelector(".outp"), o = card.querySelector(".o");
+  card.querySelector(".inrow").hidden = true;
+  card.querySelector(".cnt").textContent = st.count != null ? `In [${st.count}]` : "Not run yet";
+  card.querySelector(".clear").hidden = st.count == null;
+  if (st.count == null) { outp.hidden = true; o.innerHTML = ""; return; }
+  outp.hidden = false;
+  o.innerHTML = st.outputs.length ? outputsHtml(st.outputs) : '<span class="empty">(no output)</span>';
+  card.querySelector(".stale-note").hidden = st.ran === st.code;
+}
+
+async function runCell(n, fresh = true) {
+  if (!ed || !ed.cells[n]) return;
+  const st = ed.cells[n], card = cardOf(n);
+  if (runner.busy) { toast("Another question is still running. Wait for it, or press Stop."); return; }
+  if (!st.code.trim()) { toast(`Write some code for Q${n} first.`); return; }
+  if (fresh) st.inputs = [];
+  const myEd = ed;
+  const code = st.code;
+  const outp = card.querySelector(".outp"), o = card.querySelector(".o");
+  outp.hidden = false; o.innerHTML = ""; card.querySelector(".inrow").hidden = true; card.querySelector(".stale-note").hidden = true;
+  const runBtn = card.querySelector(".run"), stopBtn = card.querySelector(".stop");
+  runBtn.disabled = true; stopBtn.hidden = false; card.querySelector(".cnt").textContent = runner.status === "ready" ? "In [*] running" : "In [*] starting Python…";
+  const streams = [];
+  const onOut = (name, text) => {
+    const last = streams[streams.length - 1];
+    if (last && last.name === name) last.text += text; else streams.push({ name, text });
+    const span = document.createElement("span");
+    if (name === "stderr") span.className = "stderr";
+    span.textContent = text;
+    o.appendChild(span);
+  };
+  let r;
+  try { r = await runner.run(code, st.inputs, `<Q${n}>`, onOut); }
+  catch (e) { r = { status: "fatal" }; }
+  if (ed !== myEd || !cardOf(n)) return;   // the student left this page
+  runBtn.disabled = false; stopBtn.hidden = true;
+  if (r.status === "fatal") { card.querySelector(".cnt").textContent = "Python isn't available"; o.innerHTML = '<span class="e">Python couldn\'t start in this browser. Reload the page, or switch to Upload a notebook.</span>'; return; }
+  if (r.status === "input") {
+    const form = card.querySelector(".inrow");
+    form.hidden = false;
+    form.querySelector("label").textContent = r.prompt ? "Your input ↓" : "The program is waiting for input";
+    const box = form.querySelector("input");
+    box.value = ""; box.focus();
+    card.querySelector(".cnt").textContent = "In [*] waiting for input";
+    return;
+  }
+  const count = ++ed.count;
+  const outputs = streams.map(s => ({ output_type: "stream", name: s.name, text: clipText(s.text) }));
+  if (r.status === "ok" && r.result != null) outputs.push({ output_type: "execute_result", execution_count: count, data: { "text/plain": clipText(String(r.result)) }, metadata: {} });
+  if (r.status === "error") outputs.push({ output_type: "error", ename: r.ename, evalue: r.evalue, traceback: r.traceback || [] });
+  if (r.status === "stopped") outputs.push({ output_type: "error", ename: "KeyboardInterrupt", evalue: "", traceback: [r.reason === "timeout" ? "Stopped after 10 seconds. Check for a loop that never ends." : "Stopped."] });
+  Object.assign(st, { count, ran: code, outputs });
+  renderCell(st);
+  markDirty(true);
+}
+
+function saveLocal(e) {
+  if (!e) return;
+  clearTimeout(e.ltimer);
+  store.set(localKey(e.a.id), { cells: draftCells(e), synced: false, at: Date.now() });
+}
+function markSynced(e) {
+  const k = localKey(e.a.id), cur = store.get(k);
+  if (cur) store.set(k, Object.assign(cur, { synced: true }));
+}
+
+function markDirty(now) {
+  if (!ed) return;
+  ed.dirty = true;
+  ed.ver = (ed.ver || 0) + 1;
+  const e = ed;
+  clearTimeout(e.ltimer); e.ltimer = setTimeout(() => saveLocal(e), 250);   // on this computer first, straight away
+  setSave("Saving…");
+  clearTimeout(ed.timer);
+  ed.timer = setTimeout(() => saveDraft(), now ? 0 : 1200);
+}
+
+function draftCells(e) {
+  return Object.values(e.cells).map(c => ({ n: c.n, code: c.code, inputs: c.inputs, count: c.count, ran: c.ran, outputs: c.outputs }));
+}
+function draftBody(e) { return JSON.stringify({ cells: draftCells(e) }); }
+
+async function saveDraft(keepalive) {
+  const e = ed;
+  if (!e || !e.dirty) return;
+  e.dirty = false; clearTimeout(e.timer);
+  const ver = e.ver;
+  const url = `/api/assignments/${encodeURIComponent(e.a.id)}/draft`;
+  if (keepalive) {
+    try { fetch(url, { method: "POST", keepalive: true, credentials: "same-origin", headers: { "X-VybeLab": "1", "Content-Type": "application/json" }, body: draftBody(e) }); } catch (err) {}
+    return;
+  }
+  try {
+    const r = await fetch(url, { method: "POST", credentials: "same-origin", headers: { "X-VybeLab": "1", "Content-Type": "application/json" }, body: draftBody(e) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Couldn't save");
+    setOnline(true);
+    if (e.ver === ver) markSynced(e);
+    if (ed === e && !e.dirty) setSave("Saved " + fmtClock(d.updated_at));
+  } catch (err) {
+    e.dirty = true;
+    const offline = err instanceof TypeError;   // fetch itself failed: no connection
+    if (offline) setOnline(false);
+    if (ed === e) setSave(offline ? "Offline: saved on this computer. It will save to VybeLab when the internet is back." : "Not saved yet: " + err.message + ". Retrying…");
+    clearTimeout(e.timer); e.timer = setTimeout(() => saveDraft(), 5000);
+  }
+}
+async function flushDraft() { if (ed && ed.dirty) await saveDraft(); }
+addEventListener("pagehide", () => { if (ed && ed.dirty) { saveLocal(ed); saveDraft(true); } });
+addEventListener("beforeunload", e => { if (ed && ed.dirty) { saveDraft(true); } });
+
+function randomId() { return Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, "0")).join(""); }
+
+function buildNotebook(a) {
+  const cells = [{ id: randomId(), cell_type: "markdown", metadata: {}, source: `# Day ${a.day} Practice: ${a.title}\n${me.name} · written in the VybeLab editor` }];
+  (a.questions || []).forEach(q => {
+    const st = ed.cells[q.n];
+    cells.push({ id: randomId(), cell_type: "markdown", metadata: {}, source: `## Q${q.n}: ${q.title} (${q.marks} marks${q.bonus ? ` +${q.bonus} bonus` : ""})` });
+    const fresh = st.count != null && st.ran === st.code;
+    cells.push({ id: randomId(), cell_type: "code", metadata: {}, execution_count: fresh ? st.count : null, source: st.code, outputs: fresh ? st.outputs : [] });
+  });
+  return {
+    cells, nbformat: 4, nbformat_minor: 5,
+    metadata: { kernelspec: { name: "python3", display_name: "Python 3", language: "python" }, language_info: { name: "python", version: runner.python || "3" }, vybelab: { editor: true } },
+  };
+}
+
+async function checkFromEditor(a) {
+  await flushDraft();
+  const nb = buildNotebook(a);
+  const bytes = new TextEncoder().encode(JSON.stringify(nb, null, 1));
+  pending = { name: a.expected_filename, size: bytes.length, b64: toBase64(bytes), nb, report: inspect(nb, a.expected_filename, a), fromEditor: true };
+  renderSide(a);
+  document.getElementById("side").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---------- strict mode: no copy-paste, leaving the page is counted ---------- */
+const guard = {
+  page: null,      // the strict assignment on screen (copy and paste are blocked while it's set)
+  active: false,   // the student pressed Start: leaving the page counts
+  away: false, pending: null, timer: null, lastPaste: 0, state: null, unloading: 0,
+
+  hideTimer: null,
+  report(kind, detail, keepalive) {
+    const a = this.page;
+    if (!a) return Promise.resolve(null);
+    return sendIntegrity(a.id, kind, detail, keepalive);
+  },
+  start(a) {
+    this.page = a; this.active = true; this.away = false; this.state = a.integrity;
+    this.bar();
+  },
+  stop() {
+    this.page = null; this.active = false; this.away = false; this.pending = null;
+    clearTimeout(this.timer); clearTimeout(this.hideTimer); this.hideTimer = null;
+    closeModal();
+  },
+  bar() {
+    const el = document.getElementById("guardBar");
+    if (!el || !this.state) return;
+    const used = this.state.leaves, left = this.state.limit - used;
+    el.className = "guardbar" + (used ? " warn" : "");
+    el.innerHTML = `<b>Strict mode</b><span>Stay on this page until you submit. Copy and paste are off.</span><span class="ct">Warnings ${used} of ${this.state.limit}${used ? ` · ${left} left before Day ${this.page.day} locks` : ""}</span>`;
+  },
+  leave(reason) {
+    if (!this.active || this.away) return;
+    this.away = true;
+    clearTimeout(this.timer);
+    this.commit(reason);
+  },
+  // The page went out of sight. Wait a moment before counting it: when the page is being reloaded
+  // or closed, pagehide arrives first and a reload isn't counted (see the pagehide handler).
+  hide() {
+    if (!this.active || this.away) return;
+    this.away = true;
+    clearTimeout(this.timer);
+    this.hideTimer = setTimeout(() => this.commit("switched to another tab or app"), 700);
+  },
+  commit(reason) {
+    clearTimeout(this.hideTimer); this.hideTimer = null;
+    this.pending = this.report("leave", reason);
+    flushDraft();
+  },
+  async back() {
+    if (!this.active || !this.away || document.hidden || !document.hasFocus()) return;
+    if (this.hideTimer) this.commit("switched to another tab or app");
+    this.away = false;
+    const a = this.page;
+    let s = await this.pending;
+    if (s && s.queued) {   // offline: count it here; VybeLab gets it when the internet is back
+      const st = this.state || { leaves: 0, limit: 3 };
+      s = Object.assign({}, st, { leaves: st.leaves + 1 });
+      s.locked = s.leaves >= s.limit;
+    }
+    if (!s || this.page !== a) return;
+    this.state = s;
+    if (s.locked) {
+      this.active = false;
+      showModal(`Day ${a.day} is locked`, `<p>You left the portal ${s.limit} times while working on Day ${a.day}.</p><p>Your code can't be changed or submitted now. If you think this is a mistake, talk to your mentor. Only they can unlock it.</p>`, "OK", () => showAssignment(a.id), "bad");
+      return;
+    }
+    this.bar();
+    const left = s.limit - s.leaves;
+    showModal(`Warning ${s.leaves} of ${s.limit}: you left the portal`,
+      `<p>You switched to another tab, window or app while working on Day ${a.day}. This has been recorded and your mentor can see it.</p>
+       <p><b>${left === 1 ? "If you leave one more time" : `If you leave ${left} more times`}, Day ${a.day} will be locked and you won't be able to submit it.</b></p>`,
+      "I understand, continue", null, s.leaves === 1 ? "warn meme" : "warn",
+      // the GIF only on the first warning; the second one is plain
+      s.leaves === 1 ? `<img class="memeimg" src="/img/left-portal.gif" alt="A man smiling with his eyes closed and shaking his head" width="220" height="121">` : "");
+  },
+  blocked(what) {
+    if (!this.page) return;
+    const now = Date.now();
+    if (now - this.lastPaste > 1500) this.report("paste", what);
+    this.lastPaste = now;
+    showModal("Sorry pal, you can't copy paste like that",
+      `<p>Nice try! ${what === "drop" ? "Dragging text in" : what === "paste" ? "Pasting" : what === "cut" ? "Cutting" : "Copying"} is turned off in the portal.</p>
+       <p>Type your code yourself. That's how it sticks.</p>
+       <p class="dim" style="font-size:13px">Your mentor can see how many times this was tried.</p>`, "Okay, I'll type it", null, "meme",
+      `<img class="memeimg" src="/img/sorry-pal.gif" alt="A man in the audience shaking his finger: no no no" width="220" height="227">`);
+  },
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) guard.hide();
+  else guard.back();
+});
+addEventListener("blur", () => {
+  if (!guard.active || guard.away) return;
+  clearTimeout(guard.timer);
+  // a short click outside (such as the address bar) is allowed; staying outside counts as leaving
+  guard.timer = setTimeout(() => { if (!document.hasFocus() && Date.now() - guard.unloading > 3000) guard.leave("moved to another window"); }, 1500);
+});
+addEventListener("focus", () => { clearTimeout(guard.timer); guard.back(); });
+// Reloading or closing the page: note when it happened. If the page is back within a few seconds it was
+// a reload, which isn't counted. If it comes back later, that counts as leaving (see the start-up code).
+addEventListener("pagehide", () => {
+  if (!guard.active || !guard.page) return;
+  const counted = guard.away && !guard.hideTimer;   // already counted as a tab switch
+  clearTimeout(guard.hideTimer); guard.hideTimer = null;
+  store.set(UNLOAD, { email: meKey(), aid: guard.page.id, at: Date.now(), counted });
+});
+addEventListener("beforeunload", e => { if (guard.active) { guard.unloading = Date.now(); e.preventDefault(); e.returnValue = ""; } });
+["copy", "cut", "paste", "drop", "dragstart"].forEach(type => document.addEventListener(type, e => {
+  if (!guard.page) return;
+  e.preventDefault();
+  if (type !== "dragstart") guard.blocked(type);
+}, true));
+document.addEventListener("beforeinput", e => {
+  if (guard.page && /^insertFrom(Paste|Drop)/.test(e.inputType || "")) { e.preventDefault(); guard.blocked(e.inputType.includes("Drop") ? "drop" : "paste"); }
+}, true);
+
+function showModal(title, body, button, onClose, tone, top) {
+  closeModal();
+  const m = document.createElement("div");
+  m.className = "gmodal"; m.id = "gModal";
+  m.innerHTML = `<div class="gbox ${tone || ""}" role="alertdialog" aria-modal="true" aria-labelledby="gTitle">${top || ""}<h2 id="gTitle">${esc(title)}</h2>${body}<button class="btn main" type="button">${esc(button)}</button></div>`;
+  document.body.appendChild(m);
+  const btn = m.querySelector("button");
+  btn.addEventListener("click", () => { closeModal(); if (onClose) onClose(); });
+  btn.focus();
+}
+function closeModal() { const m = document.getElementById("gModal"); if (m) m.remove(); }
+
+/* ---------- one assignment ---------- */
+const isWrite = a => !!(a && a.strict) || mode === "write";
+async function showAssignment(id) {
+  guard.stop();
+  pending = null;
+  await flushDraft();
+  ed = null;
+  app.innerHTML = '<p class="loading"><span class="spin"></span>&nbsp; Loading</p>';
+  let a, draft = null;
+  await flushQueue();
+  try { a = await api("/api/assignments/" + encodeURIComponent(id)); } catch (e) { return fail(e); }
+  const waiting = queuedLeaves(a.id);
+  if (waiting && a.integrity) {   // leaves recorded while offline, not on VybeLab yet
+    a.integrity = Object.assign({}, a.integrity, { leaves: a.integrity.leaves + waiting });
+    a.integrity.locked = a.integrity.locked || a.integrity.leaves >= a.integrity.limit;
+  }
+  const graded = a.latest && a.latest.status === "graded";
+  const writing = isWrite(a) && !graded;
+  const strict = a.strict && !graded, locked = strict && a.integrity && a.integrity.locked;
+  if (writing && !locked) {
+    try { draft = await api(`/api/assignments/${encodeURIComponent(id)}/draft`); } catch (e) { draft = null; }
+    const mine = store.get(localKey(id));
+    if (mine && !mine.synced && Array.isArray(mine.cells)) draft = { cells: mine.cells, updated_at: null, local: true };
+  }
+  document.title = `VybeLab | Day ${a.day}: ${a.title}`;
+  const qs = a.questions || [];
+  const worksheet = a.worksheet_url ? `<p style="margin-top:16px"><a class="btn" href="${esc(a.worksheet_url)}" download>Download worksheet</a></p>` : "";
+  const switcher = graded || a.strict ? "" : `<div class="modes" role="group" aria-label="How to hand in">
+      <button type="button" data-mode="write" aria-pressed="${writing}">Write code here</button>
+      <button type="button" data-mode="upload" aria-pressed="${!writing}">Upload a notebook</button></div>`;
+  const handIn = writing
+    ? `<section class="box"><h3>How this works</h3><ol class="steps">
+        <li>Write your answer to each question in its box below.</li>
+        <li>Press <b>Run</b> (or Ctrl + Enter) to run it here. If your code uses input(), type the answer in the box that appears.</li>
+        <li>Your code saves by itself. When every answer runs, press <b>Check &amp; submit</b>.</li></ol>${worksheet}</section>`
+    : `<section class="box">
+        <h3>What to hand in</h3>
+        <p class="dim" style="font-size:14px;margin-bottom:12px">One Jupyter notebook (from Jupyter or Google Colab) with all ${qs.length} questions solved and run. Name it like this:</p>
+        <div class="fname"><span>${esc(a.expected_filename)}</span><button class="btn" id="copyName" type="button" style="min-height:36px;padding:0 12px">Copy</button></div>
+        ${worksheet}
+      </section>
+      <section class="box">
+        <h3>Questions and marks</h3>
+        <ol class="qs">${qs.map(q => `<li><span class="n">Q${q.n}</span><span>${esc(q.title)}</span><span class="mk">${q.marks}${q.bonus ? `<em>+${q.bonus}</em>` : ""}</span></li>`).join("")}</ol>
+        <div class="qs-total"><span>Total</span><span>${a.total}${a.bonus ? ` <span style="color:var(--accent)">+${a.bonus}</span>` : ""}</span></div>
+      </section>`;
+  const editorHtml = `<div class="editor">${strict ? '<p class="guardbar" id="guardBar"></p>' : ""}<p class="pystat" id="pyStat"></p>${qs.map(editorCard).join("")}</div>`;
+  const iu = a.integrity || { leaves: 0, limit: 3 };
+  const gate = `<section class="box gate" id="gate"><h3>Before you start</h3>
+      <p class="gate-t">Day ${a.day} is in strict mode</p>
+      <ol class="steps">
+        <li><b>Type all your code yourself.</b> Copy and paste are turned off on this page.</li>
+        <li><b>Stay on this page until you submit.</b> Switching to another tab, window or app, or closing the page, counts as leaving.</li>
+        <li><b>Leaving ${iu.limit} times locks Day ${a.day}</b> and you can't submit it. Only your mentor can unlock it.</li>
+      </ol>
+      <p class="dim" style="font-size:13px;margin-top:12px">Warnings used so far: ${iu.leaves} of ${iu.limit}. The questions appear when you start.</p>
+      <div class="actions"><button class="btn main" id="startBtn" type="button">Start Day ${a.day} ${ARROW}</button></div></section>`;
+  const lockBox = `<section class="box lockbox"><h3>Day ${a.day} is locked</h3>
+      <p>You left the portal ${iu.limit} times while working on this day${a.integrity && a.integrity.locked_at ? " (locked " + esc(fmtDate(a.integrity.locked_at)) + ")" : ""}, so it was locked for malpractice.</p>
+      <p>You can't change or submit Day ${a.day} now. If you think this is a mistake, talk to your mentor. Only they can unlock it.</p></section>`;
+  const editor = !writing ? "" : locked ? lockBox : strict ? gate : editorHtml;
+  app.innerHTML = `<div class="page">
+    <a class="crumb" href="#/assignments">&larr; All assignments</a>
+    <div class="head">
+      <div><p class="kicker">Day ${pad2(a.day)} · ${marks(a)}</p><h1 class="h1">${esc(a.title)}</h1><p class="lead">${esc(a.subtitle || "")}</p></div>
+      ${chip(a.latest, a.locked)}
+    </div>
+    ${switcher}
+    <div class="grid${writing ? " writing" : ""}">
+      <div>
+        ${handIn}
+        ${editor}
+        <section class="box"><h3>Topics</h3><div class="topics">${(a.topics || []).map(t => `<span>${esc(t)}</span>`).join("")}</div></section>
+        <section class="box"><h3>Instructions</h3><ol class="steps">${(a.instructions || []).map(t => `<li>${esc(t)}</li>`).join("")}</ol></section>
+        <section class="box"><h3>Before you submit</h3><ol class="steps">${(a.checklist || []).map(t => `<li>${esc(t)}</li>`).join("")}</ol></section>
+      </div>
+      <aside class="side" id="side"></aside>
+    </div></div>`;
+  const copy = document.getElementById("copyName");
+  if (copy) copy.addEventListener("click", async e => {
+    try { await navigator.clipboard.writeText(a.expected_filename); e.target.textContent = "Copied"; }
+    catch (err) { e.target.textContent = "Select it"; }
+    setTimeout(() => (e.target.textContent = "Copy"), 1600);
+  });
+  app.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", async () => {
+    if (b.dataset.mode === mode) return;
+    mode = b.dataset.mode;
+    try { localStorage.setItem("vl-mode", mode); } catch (e) {}
+    await flushDraft();
+    showAssignment(a.id);
+  }));
+  if (strict) { guard.page = a; new Image().src = "/img/sorry-pal.gif"; new Image().src = "/img/left-portal.gif"; }   // copy and paste are blocked on a strict day, even before Start
+  renderSide(a);
+  const startBtn = document.getElementById("startBtn");
+  if (startBtn) startBtn.addEventListener("click", () => {
+    document.getElementById("gate").outerHTML = editorHtml;
+    guard.start(a);
+    initEditor(a, draft);
+    renderSide(a);
+    const first = document.querySelector(".qcard .code");
+    if (first) first.focus({ preventScroll: true });
+    if (document.hidden) guard.hide();
+  });
+  else if (writing && !locked) initEditor(a, draft);
+  if (startBtn && resumeAid === a.id && !locked) startBtn.click();   // back from a reload: straight to the editor
+  resumeAid = null;
+}
+
+function renderSide(a) {
+  const side = document.getElementById("side");
+  const latest = a.latest, graded = latest && latest.status === "graded";
+  let html = "";
+  if (graded) {
+    const got = {};
+    (latest.marks || []).forEach(m => (got[m.n] = m));
+    const breakdown = latest.marks ? `<ol class="qs" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">${(a.questions || []).map(q => { const m = got[q.n] || { marks: 0, bonus: 0 }; return `<li><span class="n">Q${q.n}</span><span>${esc(q.title)}</span><span class="mk">${esc(m.marks)} / ${q.marks}${m.bonus ? `<em>+${esc(m.bonus)}</em>` : ""}</span></li>`; }).join("")}</ol>` : "";
+    html += `<section class="box"><h3>Your grade</h3><div class="gradecard"><span class="g">${esc(latest.grade || "—")}</span><div><b>${esc(latest.score ?? "—")}</b><span class="dim"> / ${a.total}</span><p class="dim" style="font-size:12px">Graded ${latest.graded_at ? esc(fmtDate(latest.graded_at)) : ""}</p></div></div>${breakdown}${latest.feedback ? `<p class="feedback"><b style="display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:6px">Mentor feedback</b>${esc(latest.feedback)}</p>` : ""}</section>`;
+  } else if (latest && latest.status === "returned" && !pending) {
+    html += `<div class="receipt" style="border-color:rgba(255,196,107,.6);background:rgba(255,196,107,.07)"><div class="top-r"><h4 style="color:var(--warn)">Changes requested</h4></div>
+      <p style="color:var(--text);white-space:pre-wrap">${esc(latest.feedback || "")}</p>
+      <p>Make these changes${isWrite(a) ? " in your code, run it again and submit it below" : " in your notebook, save it and upload the new version below"}. ${latest.graded_at ? "Sent back " + esc(fmtDate(latest.graded_at)) + "." : ""}</p>
+      ${!(a.strict && a.integrity && a.integrity.locked) ? `<button class="btn delbtn" type="button" data-del="${latest.id}">Delete submission</button>` : ""}</div>`;
+  } else if (latest && !pending) {
+    html += `<div class="receipt"><div class="top-r"><h4>${latest.version > 1 ? "Resubmitted" : "Submitted"}</h4><span class="chip sub"><i></i>Awaiting review</span></div>
+      <p><b>${esc(latest.filename)}</b> · ${fmtSize(latest.size)}<br>${esc(fmtDate(latest.submitted_at))}${latest.checks && latest.checks.late ? " · late" : ""}</p>
+      <p>Your mentor will review it and your grade will show here. You can submit again until it's graded. A new submission replaces this one.</p>
+      <p><a href="/api/submissions/${latest.id}/file">Download what you submitted</a></p>
+      ${!(a.strict && a.integrity && a.integrity.locked) ? `<button class="btn delbtn" type="button" data-del="${latest.id}">Delete submission</button>` : ""}</div>`;
+  }
+  if (!graded && !(a.strict && a.integrity && a.integrity.locked)) {
+    html += `<section class="box" ${latest && !pending ? 'style="margin-top:18px"' : ""}><h3>${isWrite(a) ? (latest ? (latest.status === "returned" ? "Submit your fixed code" : "Submit again") : "Submit your code") : latest ? (latest.status === "returned" ? "Upload the fixed version" : "Replace your submission") : "Upload your notebook"}</h3><div id="up"></div></section>`;
+  }
+  side.innerHTML = html;
+  side.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => askDelete(a, Number(b.dataset.del))));
+  if (!graded) renderUpload(a);
+}
+
+function askDelete(a, sid) {
+  // an in-page box, not confirm(): a browser dialog can count as leaving the page in strict mode
+  closeModal();
+  const m = document.createElement("div");
+  m.className = "gmodal"; m.id = "gModal";
+  m.innerHTML = `<div class="gbox bad" role="alertdialog" aria-modal="true" aria-labelledby="gTitle">
+      <h2 id="gTitle">Delete your Day ${a.day} submission?</h2>
+      <p>Your mentor won't see it any more, and it can't be undone. ${isWrite(a) ? "Your code stays in the editor, so you can submit again." : "You can upload a new notebook afterwards."}</p>
+      <p class="err" id="delErr" role="alert" hidden></p>
+      <div class="actions" style="margin-top:20px"><button class="btn main danger" id="delYes" type="button">Delete submission</button><button class="btn" id="delNo" type="button">Keep it</button></div></div>`;
+  document.body.appendChild(m);
+  document.getElementById("delNo").addEventListener("click", closeModal);
+  const yes = document.getElementById("delYes");
+  yes.addEventListener("click", async () => {
+    yes.disabled = true;
+    try {
+      await api(`/api/submissions/${sid}/delete`, { method: "POST", body: {} });
+      closeModal();
+      toast("Submission deleted");
+      showAssignment(a.id);
+    } catch (e) {
+      yes.disabled = false;
+      const err = document.getElementById("delErr");
+      err.textContent = e.message; err.hidden = false;
+    }
+  });
+  document.getElementById("delNo").focus();
+}
+
+function renderUpload(a) {
+  const up = document.getElementById("up");
+  if (!pending && a.strict && !ed) {
+    up.innerHTML = `<p class="dim" style="font-size:14px">Press <b style="color:var(--text)">Start Day ${a.day}</b> to begin. The submit button appears here once you've started.</p>`;
+    return;
+  }
+  if (!pending && isWrite(a)) {
+    up.innerHTML = `<p class="dim" style="font-size:14px">When your answers run the way you want, VybeLab turns your code and its output into <b style="color:var(--text);overflow-wrap:anywhere">${esc(a.expected_filename)}</b> and checks it before you submit.${a.latest ? " This replaces your current submission." : ""}</p>
+      <p class="save-st"></p>
+      <div class="actions"><button class="btn main" id="buildBtn" type="button">Check &amp; submit ${ARROW}</button></div>`;
+    document.getElementById("buildBtn").addEventListener("click", () => checkFromEditor(a));
+    if (ed) setSave(ed.saveText || "Your code saves automatically as you type.");
+    return;
+  }
+  if (!pending) {
+    up.innerHTML = `<label class="drop" id="drop" tabindex="0">${UPLOAD}<b>Drop your .ipynb here</b><p>or click to choose the file · up to 10 MB</p><input type="file" id="fileIn" accept=".ipynb,application/x-ipynb+json" hidden></label><p class="err" id="upErr" role="alert" hidden></p>`;
+    const drop = document.getElementById("drop"), input = document.getElementById("fileIn");
+    input.addEventListener("change", () => input.files[0] && pick(a, input.files[0]));
+    drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+    ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) pick(a, f); });
+    return;
+  }
+  const r = pending.report;
+  const item = (ok, text) => `<li class="${ok ? "ok" : "warn"}"><span class="k">${ok ? "✓" : "!"}</span><span>${text}</span></li>`;
+  up.innerHTML = `
+    <div class="file"><span class="nb">IPYNB</span><div><b>${esc(pending.name)}</b><span>${pending.fromEditor ? "Made from your code" : fmtSize(pending.size)} · ${r.code_cells} code cells</span></div></div>
+    <ul class="checks">
+      ${pending.fromEditor ? "" : item(true, "Notebook opens correctly")}
+      ${item(r.code_cells >= r.expected_cells, r.code_cells >= r.expected_cells ? `${r.code_cells} code cells for ${r.expected_cells} questions` : `Only ${r.code_cells} code cells for ${r.expected_cells} questions. Is every question there?`)}
+      ${item(r.not_run === 0, r.not_run === 0 ? "Every cell has been run" : `${r.not_run} cell${r.not_run > 1 ? "s haven't" : " hasn't"} been run${pending.fromEditor ? " since you last changed the code. Press Run on each question." : ". Run all cells and save before uploading."}`)}
+      ${item(r.error_cells.length === 0, r.error_cells.length === 0 ? "No errors in the output" : `Cell${r.error_cells.length > 1 ? "s" : ""} ${r.error_cells.join(", ")} show${r.error_cells.length > 1 ? "" : "s"} an error. That's fine only if the worksheet asked you to trigger one.`)}
+      ${item(r.comment_lines >= r.expected_cells, `${r.comment_lines} comment line${r.comment_lines === 1 ? "" : "s"}${r.comment_lines >= r.expected_cells ? "" : ". Add # comments to explain your code."}`)}
+      ${pending.fromEditor ? "" : item(r.name_ok, r.name_ok ? "File name is correct" : `File name should look like ${esc(a.expected_filename)}`)}
+    </ul>
+    <details class="pv"><summary>Preview notebook</summary><div class="cells">${preview(pending.nb)}</div></details>
+    <label class="field"><span>Note for your mentor (optional)</span><textarea class="note" id="noteIn" maxlength="1000" placeholder="Anything they should know, such as a question you got stuck on"></textarea></label>
+    <p class="err" id="upErr" role="alert" hidden></p>
+    ${a.latest ? `<p class="dim" style="font-size:13px;margin-top:12px">This replaces your current submission. Your mentor will only see this new one, and the old one is deleted.</p>` : ""}
+    <div class="actions"><button class="btn main" id="sendBtn" type="button">${a.latest ? "Replace submission" : "Submit assignment"} ${ARROW}</button><button class="btn" id="cancelBtn" type="button">${pending.fromEditor ? "Keep editing" : "Choose another file"}</button></div>`;
+  document.getElementById("cancelBtn").addEventListener("click", () => { pending = null; renderSide(a); });
+  document.getElementById("sendBtn").addEventListener("click", () => send(a));
+}
+
+function srcOf(c) { return Array.isArray(c.source) ? c.source.join("") : (c.source || ""); }
+function textOf(v) { return Array.isArray(v) ? v.join("") : (v || ""); }
+function clip(s, n = 18) { const l = s.split("\n"); return l.length > n ? l.slice(0, n).join("\n") + "\n…" : s; }
+
+function preview(nb) {
+  const cells = (nb.cells || []).slice(0, 40);
+  if (!cells.length) return '<p class="dim">This notebook has no cells.</p>';
+  return cells.map(c => {
+    if (c.cell_type === "markdown") return `<div class="cell md"><div class="lab">TEXT</div><pre>${esc(clip(srcOf(c), 10))}</pre></div>`;
+    if (c.cell_type !== "code") return "";
+    const outs = (c.outputs || []).map(o => {
+      if (o.output_type === "stream") return `<pre class="out">${esc(clip(textOf(o.text)))}</pre>`;
+      if (o.output_type === "error") return `<pre class="out e">${esc(o.ename)}: ${esc(o.evalue)}</pre>`;
+      const d = o.data || {};
+      if (d["text/plain"]) return `<pre class="out">${esc(clip(textOf(d["text/plain"])))}</pre>`;
+      return "";
+    }).join("");
+    return `<div class="cell"><div class="lab">In [${c.execution_count ?? " "}]</div><pre>${esc(clip(srcOf(c)) || " ")}</pre>${outs}</div>`;
+  }).join("");
+}
+
+function inspect(nb, filename, a) {
+  const code = (nb.cells || []).filter(c => c && c.cell_type === "code");
+  const filled = code.filter(c => srcOf(c).trim());
+  const error_cells = [];
+  filled.forEach((c, i) => { if ((c.outputs || []).some(o => o && o.output_type === "error")) error_cells.push(i + 1); });
+  const prefix = (a.file_prefix || "").toLowerCase(), lower = filename.toLowerCase();
+  return {
+    code_cells: filled.length,
+    expected_cells: (a.questions || []).length,
+    not_run: filled.filter(c => c.execution_count == null).length,
+    error_cells,
+    comment_lines: filled.reduce((n, c) => n + srcOf(c).split("\n").filter(l => l.trim().startsWith("#")).length, 0),
+    name_ok: !!prefix && lower.startsWith(prefix) && lower.endsWith(".ipynb") && lower.length > prefix.length + 6,
+  };
+}
+
+function toBase64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function pick(a, file) {
+  const showErr = msg => { const e = document.getElementById("upErr"); if (e) { e.textContent = msg; e.hidden = false; } };
+  if (!/\.ipynb$/i.test(file.name)) return showErr("Choose a Jupyter notebook: a file ending in .ipynb.");
+  if (file.size > 10 * 1024 * 1024) return showErr("That file is larger than 10 MB. Clear large outputs, save and try again.");
+  if (!file.size) return showErr("That file is empty.");
+  let bytes, nb;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+    nb = JSON.parse(new TextDecoder().decode(bytes));
+    if (!nb || !Array.isArray(nb.cells)) throw new Error();
+  } catch (e) {
+    return showErr("This file isn't a valid Jupyter notebook. Open it in Jupyter, save it, and try again.");
+  }
+  pending = { name: file.name, size: file.size, b64: toBase64(bytes), nb, report: inspect(nb, file.name, a) };
+  renderSide(a);
+}
+
+async function send(a) {
+  const btn = document.getElementById("sendBtn"), err = document.getElementById("upErr");
+  err.hidden = true;
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Uploading';
+  try {
+    await api(`/api/assignments/${encodeURIComponent(a.id)}/submissions`, { method: "POST", body: { filename: pending.name, content: pending.b64, note: document.getElementById("noteIn").value, source: pending.fromEditor ? "editor" : undefined } });
+    pending = null;
+    toast("Submitted. Your mentor will review it.");
+    showAssignment(a.id);
+  } catch (e) {
+    err.textContent = e.message; err.hidden = false;
+    btn.disabled = false; btn.innerHTML = (a.latest ? "Replace submission " : "Submit assignment ") + ARROW;
+  }
+}
+
+function fail(e) {
+  app.innerHTML = `<div class="page"><p class="kicker">/ Something went wrong</p><h1 class="h1">Couldn't load this</h1><p class="lead">${esc(e.message)}</p><p style="margin-top:22px"><a class="btn" href="#/assignments">Back to assignments</a></p></div>`;
+}
+
+/* ---------- routing ---------- */
+function route() {
+  if (!me) return showLogin();
+  if (me.role === "mentor" || me.role === "admin") { location.replace("/" + me.role); return; }
+  topBar.hidden = false;
+  document.getElementById("whoName").textContent = me.name;
+  document.getElementById("whoBatch").textContent = me.batch || me.email || "";
+  const h = location.hash;
+  if (h.startsWith("#/a/")) return showAssignment(decodeURIComponent(h.slice(4)));
+  showList();
+  window.scrollTo(0, 0);
+}
+addEventListener("hashchange", async () => { guard.stop(); pending = null; await flushDraft(); ed = null; route(); });
+
+document.getElementById("logout").addEventListener("click", async () => {
+  guard.stop(); await flushDraft(); ed = null;
+  try { await api("/api/logout", { method: "POST", body: {} }); } catch (e) {}
+  store.keys("vl-c:").forEach(store.del);
+  store.keys(`vl-d:${meKey()}:`).forEach(k => { const d = store.get(k); if (!d || d.synced) store.del(k); });
+  me = null; history.replaceState(null, "", "/login"); route();
+});
+
+(async () => {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (!navigator.onLine) setOnline(false);
+  try { me = (await api("/api/me", { isLogin: true })).user; } catch (e) { me = null; }
+  const u = store.get(UNLOAD);
+  store.del(UNLOAD);
+  if (u && me && u.email === meKey()) {
+    if (Date.now() - u.at < RELOAD_MS) resumeAid = u.aid;                        // a reload: not counted
+    else if (!u.counted) await sendIntegrity(u.aid, "leave", "closed the page and came back later");
+  }
+  if (me) flushQueue();
+  route();
+})();
+}
+</script>
+</body>
+</html>

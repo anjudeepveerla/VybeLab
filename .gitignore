@@ -1,0 +1,13 @@
+# Private: the database, student logins, uploads and backups never go to GitHub
+data/
+*.db
+*.db-shm
+*.db-wal
+issued_logins*.csv
+
+# Local
+__pycache__/
+*.pyc
+.DS_Store
+.claude/settings.local.json
+.env

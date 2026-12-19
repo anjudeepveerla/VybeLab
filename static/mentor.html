@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VybeLab | Mentor login</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23101010'/%3E%3Cpath d='M3 4h2.3L8 10.2 10.7 4H13l-4 8H7z' fill='%23ff8a3d'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/sometype-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/dash.css">
+</head>
+<body>
+<header class="top" id="top" hidden>
+  <a class="brand" href="#/review" aria-label="Mentor dashboard"><b>VYBELAB</b><span>Mentor<br>dashboard</span></a>
+  <nav class="tabs" aria-label="Mentor sections">
+    <a href="#/review" data-tab="review">Review <i id="qCount" hidden></i></a>
+    <a href="#/students" data-tab="students">Students</a>
+    <a href="#/leaderboard" data-tab="leaderboard">Leaderboard</a>
+    <a href="#/assignments" data-tab="assignments">Assignments</a>
+  </nav>
+  <div class="who">
+    <select class="input cohort-sel" id="cohortSel" aria-label="Cohort"></select>
+    <div class="who-n"><b id="whoName"></b><span class="mrole" id="whoRole">Mentor</span></div>
+    <button class="btn" id="logout">Log out</button>
+  </div>
+</header>
+<main id="app"><p class="loading"><span class="spin"></span>&nbsp; Loading</p></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<template id="tLogin">
+  <section class="login">
+    <div class="login-top">
+      <a class="brand" href="/"><b>VYBELAB</b><span>Powered by<br>VybeSchool</span></a>
+      <a class="back" href="/">&larr; Back to site</a>
+    </div>
+    <form class="card" id="loginForm" novalidate>
+      <p class="kicker">/ Mentor login</p>
+      <h1>REVIEW &amp; GRADE</h1>
+      <p id="loginLead">Log in with your mentor email and login ID.</p>
+      <label class="field"><span>Email</span><input class="input" id="email" type="email" autocomplete="username" required placeholder="you@example.com"></label>
+      <label class="field"><span>Mentor login ID</span>
+        <span class="pw"><input class="input" id="loginId" type="password" autocomplete="current-password" required placeholder="VM-XXXX-XXXX" spellcheck="false" autocapitalize="characters"><button type="button" id="showId" aria-label="Show login ID">SHOW</button></span>
+      </label>
+      <p class="err" id="loginErr" role="alert" hidden></p>
+      <button class="btn main" id="loginBtn" type="submit">Log in <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg></button>
+      <p class="foot">Student? <a href="/login">Log in here</a> to upload assignments.</p>
+    </form>
+  </section>
+</template>
+
+<script>
+{
+const app = document.getElementById("app");
+const topBar = document.getElementById("top");
+const ARROW = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg>';
+const MINUS = "\u2212";
+let me = null;
+let filt = { status: "submitted", assignment: "", batch: "", q: "", student: "" };
+let lbPeriod = "all", lbBatch = "";
+let cohort = localStorage.getItem("vl-m-cohort") || "", cohorts = null;   // the cohort every tab shows ("" = all)
+const cq = (pre = "?") => cohort ? pre + "cohort=" + encodeURIComponent(cohort) : "";
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad2 = n => String(n).padStart(2, "0");
+const fmtDate = iso => { if (!iso) return ""; try { return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch (e) { return iso; } };
+const fmtDay = iso => { if (!iso) return ""; try { return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch (e) { return iso; } };
+const fmtSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+const n2 = v => Math.round(v * 100) / 100;
+const gradeOf = p => p >= 97 ? "A+" : p >= 93 ? "A" : p >= 90 ? "A" + MINUS : p >= 80 ? "B" : p >= 70 ? "C" : p >= 60 ? "D" : "F";
+const move = m => m == null ? "NEW" : m > 0 ? "+" + m : m < 0 ? MINUS + Math.abs(m) : "=";
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3400);
+}
+
+async function api(path, opts = {}) {
+  const headers = { "X-VybeLab": "1" };
+  if (opts.body) headers["Content-Type"] = "application/json";
+  let r;
+  try {
+    r = await fetch(path, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin" });
+  } catch (e) { throw new Error("Can't reach VybeLab. Check your connection and try again."); }
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  if ((r.status === 401 || r.status === 403) && !opts.isLogin) { me = null; route(); throw new Error(d.error || "Please log in."); }
+  if (!r.ok) throw new Error(d.error || "Something went wrong. Please try again.");
+  return d;
+}
+
+function statusChip(s) {
+  if (s.status === "graded") return `<span class="chip graded">${esc(s.grade || "")} · ${esc(s.score)}/${esc(s.total)}</span>`;
+  if (s.status === "returned") return '<span class="chip ret"><i></i>Changes requested</span>';
+  return '<span class="chip sub"><i></i>To review</span>';
+}
+
+function loading(msg) { app.innerHTML = `<p class="loading"><span class="spin"></span>&nbsp; ${esc(msg || "Loading")}</p>`; }
+function fail(e) {
+  app.innerHTML = `<div class="page"><p class="kicker">/ Something went wrong</p><h1 class="h1">Couldn't load this</h1><p class="lead">${esc(e.message)}</p><p style="margin-top:22px"><a class="btn" href="#/review">Back to review</a></p></div>`;
+}
+function setTab(name) {
+  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+}
+function setQueueCount(n) {
+  const b = document.getElementById("qCount");
+  b.hidden = !n; b.textContent = n;
+}
+
+/* ---------- login ---------- */
+function showLogin(note) {
+  topBar.hidden = true;
+  document.title = "VybeLab | Mentor login";
+  app.replaceChildren(document.getElementById("tLogin").content.cloneNode(true));
+  if (note) document.getElementById("loginLead").textContent = note;
+  const f = document.getElementById("loginForm"), err = document.getElementById("loginErr"), btn = document.getElementById("loginBtn");
+  const idInput = document.getElementById("loginId"), show = document.getElementById("showId");
+  show.addEventListener("click", () => {
+    const hidden = idInput.type === "password";
+    idInput.type = hidden ? "text" : "password";
+    show.textContent = hidden ? "HIDE" : "SHOW";
+  });
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    err.hidden = true;
+    const email = document.getElementById("email").value.trim(), login_id = idInput.value.trim();
+    if (!email || !login_id) { err.textContent = "Enter both your email and your login ID."; err.hidden = false; return; }
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Logging in';
+    try {
+      await api("/api/login", { method: "POST", body: { email, login_id, role: "mentor" }, isLogin: true });
+      me = (await api("/api/me", { isLogin: true })).user;
+      history.replaceState(null, "", "/mentor#/review");
+      route();
+    } catch (e2) {
+      err.textContent = e2.message; err.hidden = false;
+      btn.disabled = false; btn.innerHTML = "Log in " + ARROW;
+    }
+  });
+  document.getElementById("email").focus();
+}
+
+/* ---------- review queue ---------- */
+async function showReview(params) {
+  setTab("review");
+  document.title = "VybeLab | Review queue";
+  if (params) {
+    if (params.has("student")) filt = { status: params.get("status") || "", assignment: "", batch: "", q: "", student: params.get("student") };
+    if (params.has("assignment")) filt.assignment = params.get("assignment");
+  }
+  filt.batch = cohort;
+  loading("Loading the review queue");
+  let ov;
+  try { ov = await api("/api/mentor/overview" + cq()); } catch (e) { return fail(e); }
+  if (filt.assignment && !ov.assignments.some(a => a.id === filt.assignment)) filt.assignment = "";
+  setQueueCount(ov.to_review);
+  const pub = ov.assignments.filter(a => a.published);
+  app.innerHTML = `<div class="page">
+    <p class="kicker">/ Review queue · ${esc(cohort || "All cohorts")}</p>
+    <h1 class="h1">Hi, ${esc(me.first_name)}</h1>
+    <p class="lead">${ov.to_review ? `${ov.to_review} notebook${ov.to_review > 1 ? "s are" : " is"} waiting for review. Oldest first.` : "You're all caught up. New uploads will show up here."}</p>
+    <div class="stats four">
+      <div class="stat ${ov.to_review ? "hot" : ""}"><b>${ov.to_review}</b><span>To review</span></div>
+      <div class="stat"><b>${ov.returned}</b><span>Changes requested</span></div>
+      <div class="stat"><b>${ov.graded}</b><span>Graded</span></div>
+      <div class="stat"><b>${ov.students}</b><span>Active students</span></div>
+    </div>
+    ${ov.locked && ov.locked.length ? `<section class="box locked-list"><h3>Locked for malpractice</h3>
+      <p class="small" style="margin-bottom:10px">These students left the portal 3 times while working, so the day was locked. Unlocking resets their warnings and lets them continue.</p>
+      ${ov.locked.map(l => `<div class="lrow"><div><b>${esc(l.name)}</b> <span class="dim">${esc(l.batch || "")}</span><br><span class="small">Day ${pad2(l.day)} · ${esc(l.title)} · locked ${esc(fmtDate(l.locked_at))}${l.pastes ? ` · ${l.pastes} paste attempt${l.pastes > 1 ? "s" : ""}` : ""}</span></div><button class="btn" type="button" data-unlock="${l.user_id}|${esc(l.assignment_id)}">Unlock</button></div>`).join("")}</section>` : ""}
+    <div class="prog-list">${pub.map(a => {
+      const s = Math.max(a.students, a.submitted, 1);
+      return `<button class="prog" type="button" data-aid="${esc(a.id)}" aria-pressed="${filt.assignment === a.id}">
+        <span class="t"><span>Day ${pad2(a.day)}</span><span>${a.due_at ? "Due " + esc(fmtDate(a.due_at)) : ""}</span></span>
+        <b>${esc(a.title)}</b>
+        <span class="bar" aria-hidden="true"><span class="g" style="width:${a.graded / s * 100}%"></span><span class="r" style="width:${a.to_review / s * 100}%"></span><span class="x" style="width:${a.returned / s * 100}%"></span></span>
+        <p>${a.to_review} to review · ${a.graded} graded · ${a.missing} not submitted${a.average != null ? ` · avg ${a.average}%` : ""}</p>
+      </button>`; }).join("")}</div>
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Status">${[["submitted", "To review"], ["returned", "Changes requested"], ["graded", "Graded"], ["", "All"]].map(([v, l]) => `<button type="button" data-status="${v}" aria-pressed="${filt.status === v}">${l}</button>`).join("")}</div>
+      <select class="input" id="fA" aria-label="Assignment"><option value="">All assignments</option>${ov.assignments.map(a => `<option value="${esc(a.id)}" ${filt.assignment === a.id ? "selected" : ""}>Day ${pad2(a.day)}: ${esc(a.title)}</option>`).join("")}</select>
+      <input class="input search" id="fQ" type="search" placeholder="Search student name or email" value="${esc(filt.q)}" aria-label="Search students">
+    </div>
+    ${filt.student ? `<p class="small" style="margin-top:12px">Showing one student's work. <a href="#/review" id="clearStudent">Show everyone</a></p>` : ""}
+    <div class="tbl-wrap"><div id="qList"><p class="empty"><span class="spin"></span></p></div></div>
+  </div>`;
+  const reload = () => loadQueue();
+  app.querySelectorAll("[data-unlock]").forEach(b => b.addEventListener("click", () => unlockDay(b.dataset.unlock, b, () => showReview())));
+  app.querySelectorAll("[data-status]").forEach(b => b.addEventListener("click", () => {
+    filt.status = b.dataset.status;
+    app.querySelectorAll("[data-status]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    reload();
+  }));
+  app.querySelectorAll(".prog").forEach(b => b.addEventListener("click", () => {
+    filt.assignment = filt.assignment === b.dataset.aid ? "" : b.dataset.aid;
+    document.getElementById("fA").value = filt.assignment;
+    app.querySelectorAll(".prog").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.aid === filt.assignment)));
+    reload();
+  }));
+  document.getElementById("fA").addEventListener("change", e => {
+    filt.assignment = e.target.value;
+    app.querySelectorAll(".prog").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.aid === filt.assignment)));
+    reload();
+  });
+  let tm;
+  document.getElementById("fQ").addEventListener("input", e => { clearTimeout(tm); tm = setTimeout(() => { filt.q = e.target.value.trim(); reload(); }, 250); });
+  const cs = document.getElementById("clearStudent");
+  if (cs) cs.addEventListener("click", e => { e.preventDefault(); filt.student = ""; filt.status = "submitted"; showReview(); });
+  reload();
+}
+
+async function unlockDay(key, btn, after) {
+  const [uid, aid] = key.split("|");
+  if (!confirm("Unlock this day? The student's warnings reset to 0 and they can continue and submit.")) return;
+  btn.disabled = true;
+  try { await api("/api/mentor/unlock", { method: "POST", body: { user_id: Number(uid), assignment_id: aid } }); toast("Unlocked"); after(); }
+  catch (e) { btn.disabled = false; toast(e.message); }
+}
+
+async function loadQueue() {
+  const box = document.getElementById("qList");
+  if (!box) return;
+  const qs = new URLSearchParams();
+  Object.entries(filt).forEach(([k, v]) => v && qs.set(k === "q" ? "q" : k, v));
+  let d;
+  try { d = await api("/api/mentor/submissions?" + qs); } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  const list = d.submissions;
+  if (!list.length) {
+    box.innerHTML = `<p class="empty">${filt.status === "submitted" && !filt.q ? "Nothing to review here. Nice." : "No submissions match these filters."}</p>`;
+    return;
+  }
+  box.innerHTML = `<table class="tbl"><thead><tr><th>Student</th><th>Assignment</th><th>Uploaded</th><th>Checks</th><th>Status</th><th class="num"></th></tr></thead><tbody>
+    ${list.map(s => `<tr class="link" data-id="${s.id}">
+      <td class="who"><b>${esc(s.name)}</b><span>${esc(s.batch || s.email)}</span></td>
+      <td>Day ${pad2(s.day)} · ${esc(s.title)}${s.version > 1 ? '<span class="tag">Resubmitted</span>' : ""}${s.editor ? '<span class="tag">Written here</span>' : ""}${s.locked ? '<span class="tag bad">Locked</span>' : s.leaves ? `<span class="tag warn">Left ${s.leaves}×</span>` : ""}${s.pastes ? `<span class="tag warn">Paste ×${s.pastes}</span>` : ""}</td>
+      <td style="white-space:nowrap">${esc(fmtDate(s.submitted_at))}${s.late ? '<span class="tag late">Late</span>' : ""}</td>
+      <td style="white-space:nowrap">${s.warnings ? `<span class="w">! ${s.warnings} warning${s.warnings > 1 ? "s" : ""}</span>` : '<span class="okc">✓ Clean</span>'}${s.has_note ? '<span class="tag">Note</span>' : ""}</td>
+      <td>${statusChip(s)}</td>
+      <td class="num"><a class="go" href="#/s/${s.id}" aria-label="Open ${esc(s.name)}'s Day ${s.day} notebook">${s.status === "submitted" ? "Grade " : "Open "}${ARROW}</a></td>
+    </tr>`).join("")}</tbody></table>`;
+  box.querySelectorAll("tr.link").forEach(tr => tr.addEventListener("click", e => { if (!e.target.closest("a")) location.hash = "#/s/" + tr.dataset.id; }));
+}
+
+/* ---------- grade one submission ---------- */
+function renderCells(cells) {
+  if (!cells) return '<p class="empty">This notebook couldn\'t be opened. Download it to check the file.</p>';
+  if (!cells.length) return '<p class="empty">This notebook has no cells.</p>';
+  let code = 0;
+  return cells.map(c => {
+    if (c.type !== "code") return `<div class="cell md"><div class="lab">${c.type === "markdown" ? "TEXT" : "RAW"}</div><pre>${esc(c.source)}</pre></div>`;
+    if (c.source.trim()) code++;
+    const err = c.outputs.some(o => o.type === "error");
+    const outs = c.outputs.map(o => {
+      if (o.type === "stream") return `<pre class="out${o.name === "stderr" ? " e" : ""}">${esc(o.text)}</pre>`;
+      if (o.type === "error") return `<pre class="out e">${esc(o.ename)}: ${esc(o.evalue)}</pre>`;
+      if (o.image && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(o.image)) return `<img src="${o.image}" alt="Cell output image">`;
+      return o.text ? `<pre class="out">${esc(o.text)}</pre>` : "";
+    }).join("");
+    return `<div class="cell${err ? " err-cell" : ""}"><div class="lab">In [${c.count ?? " "}]${c.source.trim() ? ` · code cell ${code}` : ""}${err ? " · error" : ""}${c.count == null && c.source.trim() ? " · not run" : ""}</div><pre>${esc(c.source) || " "}</pre>${outs}</div>`;
+  }).join("");
+}
+
+function checkList(c, expected) {
+  if (!c) return "";
+  const item = (ok, text) => `<li class="${ok ? "ok" : "warn"}"><span class="k">${ok ? "✓" : "!"}</span><span>${text}</span></li>`;
+  const errs = c.error_cells || [];
+  return `<ul class="checks" style="margin-top:0">
+    ${item(c.code_cells >= c.expected_cells, `${c.code_cells} code cells for ${c.expected_cells} questions`)}
+    ${item(!c.not_run, c.not_run ? `${c.not_run} cell${c.not_run > 1 ? "s" : ""} not run` : "Every cell was run")}
+    ${item(!errs.length, errs.length ? `Error output in code cell ${errs.join(", ")}` : "No error output")}
+    ${item(c.comment_lines >= c.expected_cells, `${c.comment_lines} comment line${c.comment_lines === 1 ? "" : "s"}`)}
+    ${item(c.name_ok, c.name_ok ? "File name is correct" : `File name doesn't match ${esc(expected)}`)}
+    ${c.late ? item(false, "Uploaded after the due date") : ""}
+  </ul>`;
+}
+
+async function showSubmission(id) {
+  setTab("review");
+  loading("Opening notebook");
+  let d;
+  try { d = await api("/api/mentor/submissions/" + encodeURIComponent(id)); } catch (e) { return fail(e); }
+  const s = d.submission, a = d.assignment, st = d.student;
+  const isLatest = s.id === d.latest_id;
+  document.title = `VybeLab | ${st.name} · Day ${a.day}`;
+  const latestV = d.versions[0];
+  app.innerHTML = `<div class="page">
+    <a class="crumb" href="#/review">&larr; Review queue</a>
+    <div class="head-row" style="margin-top:20px">
+      <div>
+        <p class="kicker">Day ${pad2(a.day)} · ${esc(a.title)}</p>
+        <h1 class="h1">${esc(st.name)}</h1>
+        <p class="lead" style="margin-top:10px">${esc(st.email)}${st.batch ? " · " + esc(st.batch) : ""}</p>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${statusChip(Object.assign({ total: a.total }, s))}<a class="btn" href="/api/mentor/submissions/${s.id}/file" download>Download .ipynb</a></div>
+    </div>
+    <div class="gr">
+      <div>
+        <section class="box"><h3>${s.checks && s.checks.source === "editor" ? "Written in the VybeLab editor" : "Upload"}</h3><p style="font-size:14px"><b style="overflow-wrap:anywhere">${esc(s.filename)}</b> · ${fmtSize(s.size)}${s.version > 1 ? " · resubmitted" : ""} · ${esc(fmtDay(s.submitted_at))}</p></section>
+        ${d.strict || (d.integrity && (d.integrity.leaves || d.integrity.pastes || d.integrity.unlocks)) ? `<section class="box ${d.integrity.locked ? "lockbox" : d.integrity.leaves || d.integrity.pastes ? "warnbox" : ""}"><h3>Strict mode${d.integrity.locked ? ": locked" : ""}</h3>
+          <p style="font-size:14px">Left the portal <b>${d.integrity.leaves}</b> of ${d.integrity.limit} times · <b>${d.integrity.pastes}</b> copy or paste attempt${d.integrity.pastes === 1 ? "" : "s"} blocked${d.integrity.unlocks ? ` · unlocked ${d.integrity.unlocks}×` : ""}</p>
+          ${d.integrity.locked ? `<p class="small" style="margin-top:8px">Locked ${esc(fmtDate(d.integrity.locked_at))}. The student can't change or resubmit until you unlock it.</p><div class="actions" style="margin-top:12px"><button class="btn" type="button" data-unlock="${st.id}|${esc(a.id)}">Unlock</button></div>` : ""}</section>` : ""}
+        ${s.checks && s.checks.changes_asked ? `<section class="box"><h3>Changes you asked for</h3><p class="notebox">${esc(s.checks.changes_asked)}</p></section>` : ""}
+        ${s.note ? `<section class="box"><h3>Student's note</h3><p class="notebox">${esc(s.note)}</p></section>` : ""}
+        <section class="box"><h3>Automatic checks</h3>${checkList(s.checks, a.expected_filename)}</section>
+        <section class="box"><h3>Notebook</h3><div class="nbv">${renderCells(d.notebook)}</div></section>
+      </div>
+      <aside class="panel" id="panel"></aside>
+    </div></div>`;
+  app.querySelectorAll("[data-unlock]").forEach(b => b.addEventListener("click", () => unlockDay(b.dataset.unlock, b, () => showSubmission(id))));
+  const panel = document.getElementById("panel");
+  if (!isLatest) {
+    panel.innerHTML = `<div class="notice">${esc(st.name.split(" ")[0])} has submitted again since this was opened. <a href="#/s/${latestV.id}">Open the new submission</a>.</div>
+      ${s.feedback ? `<h3 style="margin-top:18px">Your earlier feedback</h3><p class="feedback" style="border:0;padding-top:6px">${esc(s.feedback)}</p>` : ""}`;
+    return;
+  }
+  const prev = {};
+  (s.marks || []).forEach(m => (prev[m.n] = m));
+  const qs = a.questions;
+  const maxBonus = qs.reduce((t, q) => t + (q.bonus || 0), 0);
+  panel.innerHTML = `
+    <div class="panel-h"><h3>Marks</h3><button class="btn" type="button" id="allFull">All full marks</button></div>
+    <ol class="qg">${qs.map(q => `<li>
+      <span class="qt"><span>Q${q.n}</span>${esc(q.title)}</span>
+      <span class="ins"><input type="number" inputmode="decimal" min="0" max="${q.marks}" step="0.5" data-q="${q.n}" data-max="${q.marks}" value="${prev[q.n] ? prev[q.n].marks : ""}" aria-label="Q${q.n} marks out of ${q.marks}"> / ${q.marks}
+        <button class="btn full" type="button" data-full="${q.n}">Full</button></span>
+      ${q.bonus ? `<span class="bn">Bonus <input type="number" inputmode="decimal" min="0" max="${q.bonus}" step="0.5" data-b="${q.n}" data-max="${q.bonus}" value="${prev[q.n] && prev[q.n].bonus ? prev[q.n].bonus : ""}" aria-label="Q${q.n} bonus out of ${q.bonus}"> / ${q.bonus}</span>` : ""}
+    </li>`).join("")}</ol>
+    <div class="sum"><span class="g" id="gLetter">—</span><div><b id="gTotal">0</b><span class="dim"> / ${a.total}${maxBonus ? ` <span style="color:var(--accent)">+${maxBonus}</span>` : ""}</span><p id="gPct">Enter marks for every question</p></div></div>
+    <label class="field"><span>Feedback for ${esc(st.name.split(" ")[0])}</span><textarea class="note input" id="fb" maxlength="4000" placeholder="What went well, and what to improve. Students see this with their grade.">${esc(s.feedback || "")}</textarea></label>
+    <p class="err" id="gErr" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn main" id="saveG" type="button">${s.status === "graded" ? "Update grade" : "Save grade"} ${ARROW}</button>
+      <button class="btn" id="retG" type="button">Send back for changes</button>
+    </div>
+    <p class="state">${s.status === "graded" ? `Graded ${esc(fmtDay(s.graded_at))}. The student can see it.` : s.status === "returned" ? `Sent back ${esc(fmtDay(s.graded_at))}. Waiting for a new upload.` : `${d.queue_left} more in the queue after this one.`}</p>`;
+  const inputs = [...panel.querySelectorAll("input[data-q],input[data-b]")];
+  const calc = () => {
+    let total = 0, missing = 0, bad = 0;
+    inputs.forEach(i => {
+      const v = i.value.trim(), max = +i.dataset.max;
+      const n = v === "" ? null : Number(v);
+      const wrong = n != null && (!isFinite(n) || n < 0 || n > max);
+      i.classList.toggle("bad", wrong);
+      if (wrong) bad++;
+      if (n == null) { if (i.dataset.q) missing++; }
+      else if (!wrong) total += n;
+    });
+    total = n2(total);
+    const pct = a.total ? total / a.total * 100 : 0;
+    document.getElementById("gTotal").textContent = total;
+    document.getElementById("gLetter").textContent = missing || bad ? "—" : gradeOf(pct);
+    document.getElementById("gPct").textContent = bad ? "A mark is outside the allowed range" : missing ? `${missing} question${missing > 1 ? "s" : ""} still need marks` : `${n2(pct)}%`;
+    return { missing, bad };
+  };
+  inputs.forEach(i => i.addEventListener("input", calc));
+  panel.querySelectorAll("[data-full]").forEach(b => b.addEventListener("click", () => {
+    const i = panel.querySelector(`input[data-q="${b.dataset.full}"]`); i.value = i.dataset.max; calc();
+  }));
+  document.getElementById("allFull").addEventListener("click", () => { panel.querySelectorAll("input[data-q]").forEach(i => (i.value = i.dataset.max)); calc(); });
+  calc();
+  const err = document.getElementById("gErr");
+  const send = async (action, btn, label) => {
+    err.hidden = true;
+    const c = calc();
+    if (action === "grade" && (c.missing || c.bad)) { err.textContent = c.bad ? "Fix the marks shown in red." : "Give marks for every question first."; err.hidden = false; return; }
+    const feedback = document.getElementById("fb").value.trim();
+    if (action === "return" && !feedback) { err.textContent = "Write what needs to change in the feedback box, then send it back."; err.hidden = false; document.getElementById("fb").focus(); return; }
+    const marks = qs.map(q => {
+      const m = panel.querySelector(`input[data-q="${q.n}"]`), b = panel.querySelector(`input[data-b="${q.n}"]`);
+      return { n: q.n, marks: Number(m.value || 0), bonus: b && b.value ? Number(b.value) : 0 };
+    });
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Saving';
+    try {
+      const r = await api(`/api/mentor/submissions/${s.id}/review`, { method: "POST", body: { action, marks, feedback } });
+      setQueueCount(r.queue_left);
+      const first = st.name.split(" ")[0];
+      toast(action === "grade" ? `Graded ${first}: ${r.submission.grade} (${r.submission.score}/${a.total})` : `Sent back to ${first} for changes`);
+      location.hash = r.next_id ? "#/s/" + r.next_id : "#/review";
+    } catch (e) {
+      err.textContent = e.message; err.hidden = false;
+      btn.disabled = false; btn.innerHTML = label;
+    }
+  };
+  const sv = document.getElementById("saveG"), rt = document.getElementById("retG");
+  const svL = sv.innerHTML, rtL = rt.innerHTML;
+  sv.addEventListener("click", () => send("grade", sv, svL));
+  rt.addEventListener("click", () => send("return", rt, rtL));
+}
+
+/* ---------- students ---------- */
+function idCard(r, what) {
+  return `<div class="idcard" role="status">
+    <p class="kicker" style="color:var(--accent)">${what} for ${esc(r.name)}${r.cohort ? " · " + esc(r.cohort) : ""}</p>
+    ${r.username ? `<div class="id"><span class="small">Username</span> <code>${esc(r.username)}</code></div>` : ""}
+    <div class="id"><span class="small">Password</span> <code>${esc(r.login_id)}</code><button class="btn" type="button" data-copy="${esc(r.login_id)}" style="min-height:36px">Copy</button></div>
+    <p>Give these to the student. They log in at <b>/login</b>. The password is shown only once here; you can always make a new one.</p>
+  </div>`;
+}
+function wireCopy(root) {
+  root.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch (e) { b.textContent = "Select it"; }
+    setTimeout(() => (b.textContent = "Copy"), 1600);
+  }));
+}
+
+async function showStudents(issued) {
+  setTab("students");
+  document.title = "VybeLab | Students";
+  loading("Loading students");
+  let d;
+  try { d = await api("/api/mentor/students" + cq()); } catch (e) { return fail(e); }
+  const active = d.students.filter(s => s.active).length;
+  app.innerHTML = `<div class="page">
+    <p class="kicker">/ Students · ${esc(cohort || "All cohorts")}</p>
+    <h1 class="h1">${active} active student${active === 1 ? "" : "s"}</h1>
+    <p class="lead">Add a student, or import a whole class from a CSV. Students log in at <b>/login</b> with their username and password.</p>
+    <section class="box" style="margin-top:28px">
+      <h3>Add a student</h3>
+      <form class="add-row" id="addForm" novalidate>
+        <label class="field"><span>Full name</span><input class="input" id="nName" required autocomplete="off" placeholder="Asha Rao"></label>
+        <label class="field"><span>Email (optional)</span><input class="input" id="nEmail" type="email" autocomplete="off" placeholder="asha@example.com"></label>
+        <label class="field"><span>Cohort</span><select class="input" id="nBatch">${cohortOptions(cohort)}</select></label>
+        <button class="btn main" type="submit" id="addBtn" style="min-height:48px">Add student</button>
+      </form>
+      <p class="err" id="addErr" role="alert" hidden></p>
+      <div id="issued">${issued ? idCard(issued.r, issued.what) : ""}</div>
+    </section>
+    <section class="box"><h3>Import a class</h3>
+      <div class="formgrid" style="align-items:end"><label class="field" style="margin-top:0"><span>Into cohort</span><select class="input" id="impC">${cohortOptions(cohort)}</select></label>
+      <p class="small" style="padding-bottom:12px">CSV columns: <b>name, email, username, password</b>. Email is optional. Empty username or password: VybeLab makes one up.</p></div>
+      <label class="drop" id="impDrop" tabindex="0" style="margin-top:14px;min-height:120px"><b>Drop the class CSV here</b><p class="small">or click to choose · Excel and Google Sheets can save as CSV</p><input type="file" id="impIn" accept=".csv,text/csv" hidden></label>
+      <div id="impRes"></div>
+    </section>
+    <div class="tbl-wrap" style="margin-top:22px">${d.students.length ? `<table class="tbl"><thead><tr><th>Student</th><th>Batch</th><th class="num">Submitted</th><th class="num">Graded</th><th class="num">Score</th><th class="num">Rank</th><th>Last upload</th><th class="num"></th></tr></thead><tbody>
+      ${d.students.map(s => `<tr class="${s.active ? "" : "off"}">
+        <td class="who"><b>${esc(s.name)}</b><span>${esc(s.username || "")}${s.email ? " · " + esc(s.email) : ""}</span></td>
+        <td>${esc(s.batch || "—")}</td>
+        <td class="num">${s.submitted}/${s.assignments}${s.to_review ? ` <span class="tag" style="color:var(--accent);border-color:rgba(255,138,61,.6)">${s.to_review} new</span>` : ""}</td>
+        <td class="num">${s.graded}</td>
+        <td class="num">${s.score != null ? `${s.score}% <span class="gl">${esc(s.grade)}</span>` : "—"}</td>
+        <td class="num">${s.rank ? "#" + s.rank : "—"}</td>
+        <td style="white-space:nowrap">${s.last_submitted ? esc(fmtDate(s.last_submitted)) : '<span class="dim">Never</span>'}</td>
+        <td><div class="acts">
+          <a class="btn" href="#/review?student=${s.id}&status=">Work</a>
+          <button class="btn" type="button" data-reset="${s.id}" data-name="${esc(s.name)}">New password</button>
+          <button class="btn" type="button" data-active="${s.id}" data-on="${s.active ? 0 : 1}" data-name="${esc(s.name)}">${s.active ? "Deactivate" : "Reactivate"}</button>
+        </div></td>
+      </tr>`).join("")}</tbody></table>` : '<p class="empty">No students yet. Add the first one above.</p>'}</div>
+  </div>`;
+  wireCopy(app);
+  const f = document.getElementById("addForm"), err = document.getElementById("addErr"), btn = document.getElementById("addBtn");
+  f.addEventListener("submit", async e => {
+    e.preventDefault(); err.hidden = true;
+    const body = { name: document.getElementById("nName").value.trim(), email: document.getElementById("nEmail").value.trim(), batch: document.getElementById("nBatch").value.trim() };
+    if (!body.name) { err.textContent = "Enter the student's name."; err.hidden = false; return; }
+    btn.disabled = true;
+    try {
+      const r = await api("/api/mentor/students", { method: "POST", body });
+      showStudents({ r, what: "Login" });
+    } catch (e2) { err.textContent = e2.message; err.hidden = false; btn.disabled = false; }
+  });
+  app.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm(`Give ${b.dataset.name} a new password? Their current one stops working and they're logged out.`)) return;
+    try { const r = await api(`/api/mentor/students/${b.dataset.reset}/reset`, { method: "POST", body: {} }); showStudents({ r, what: "New password" }); window.scrollTo(0, 0); }
+    catch (e) { toast(e.message); }
+  }));
+  app.querySelectorAll("[data-active]").forEach(b => b.addEventListener("click", async () => {
+    const on = b.dataset.on === "1";
+    if (!on && !confirm(`Deactivate ${b.dataset.name}? They can't log in and drop off the leaderboard. Their work is kept.`)) return;
+    try { await api(`/api/mentor/students/${b.dataset.active}/active`, { method: "POST", body: { active: on } }); toast(on ? `${b.dataset.name} can log in again` : `${b.dataset.name} is deactivated`); showStudents(); }
+    catch (e) { toast(e.message); }
+  }));
+  wireImport();
+}
+
+function cohortOptions(sel) {
+  return (cohorts || []).map(c => `<option ${c.name === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("") || '<option value="">No cohorts yet</option>';
+}
+
+function wireImport() {
+  const drop = document.getElementById("impDrop"), input = document.getElementById("impIn"), res = document.getElementById("impRes");
+  const take = file => {
+    if (!file) return;
+    if (!/\.(csv|txt)$/i.test(file.name)) { toast("Choose a .csv file. In Excel or Google Sheets: File, then Download or Save as, then CSV."); return; }
+    const target = document.getElementById("impC").value;
+    if (!target) { toast("Create a cohort first (the cohort menu at the top)."); return; }
+    const rd = new FileReader();
+    rd.onload = () => {
+      const text = String(rd.result);
+      const all = text.replace(/^\ufeff/, "").split(/\r?\n/).filter(l => l.trim());
+      const head = /name/i.test(all[0] || "");
+      const n = all.length - (head ? 1 : 0);
+      res.innerHTML = `<div class="imp-res"><p class="small" style="font-size:13px"><b>${esc(file.name)}</b>: ${n} student${n === 1 ? "" : "s"} found${head ? " (header row skipped)" : ""}.</p>
+        <div class="actions" style="margin-top:10px"><button class="btn main" type="button" id="impGo">Import into ${esc(target)}</button><button class="btn" type="button" id="impNo">Cancel</button></div></div>`;
+      document.getElementById("impNo").onclick = () => { res.innerHTML = ""; input.value = ""; };
+      document.getElementById("impGo").onclick = async e => {
+        e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Creating accounts';
+        try {
+          const r = await api("/api/mentor/cohorts/import", { method: "POST", body: { cohort: target, csv: text } });
+          showImportResult(r);
+        } catch (e2) { e.target.disabled = false; e.target.textContent = "Try again"; toast(e2.message); }
+      };
+    };
+    rd.readAsText(file);
+  };
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+  input.addEventListener("change", () => take(input.files[0]));
+  ["dragenter", "dragover"].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => take(e.dataTransfer.files[0]));
+}
+
+async function showImportResult(r) {
+  await showStudents();
+  const res = document.getElementById("impRes");
+  const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  res.innerHTML = `<div class="imp-res"><div class="notice"><b>${r.created.length} account${r.created.length === 1 ? "" : "s"} created in ${esc(r.cohort)}.</b>${r.problems.length ? ` ${r.problems.length} row${r.problems.length === 1 ? "" : "s"} skipped (below).` : ""} Download the logins now: made-up passwords are only shown here.</div>
+    ${r.created.length ? `<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table class="tbl" style="min-width:0"><thead><tr><th>Line</th><th>Name</th><th>Username</th><th>Password</th></tr></thead><tbody>
+      ${r.created.map(s => `<tr><td>${s.line}</td><td>${esc(s.name)}</td><td>${esc(s.username)}</td><td class="pwc">${s.made_password ? esc(s.password) : '<span class="dim" style="font-weight:400">as in your file</span>'}</td></tr>`).join("")}</tbody></table></div>
+      <div class="actions" style="margin-top:12px"><button class="btn main" type="button" id="impDl">Download logins CSV</button></div>` : ""}
+    ${r.problems.length ? `<div style="margin-top:12px">${r.problems.map(p => `<div class="lrow"><span>Line ${p.line}${p.name ? " · " + esc(p.name) : ""}</span><span class="w">${esc(p.error)}</span></div>`).join("")}</div>` : ""}</div>`;
+  const dl = document.getElementById("impDl");
+  if (dl) dl.onclick = () => {
+    const text = "\ufeffname,email,username,password,cohort\n" + r.created.map(s => [s.name, s.email || "", s.username, s.password, r.cohort].map(csvCell).join(",")).join("\n") + "\n";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    a.download = "vybelab-logins-" + r.cohort.replace(/[^A-Za-z0-9]+/g, "-").toLowerCase() + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  res.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---------- leaderboard ---------- */
+async function showLeaderboard() {
+  setTab("leaderboard");
+  document.title = "VybeLab | Leaderboard";
+  loading("Ranking students");
+  let d;
+  lbBatch = cohort;
+  try { d = await api(`/api/mentor/leaderboard?period=${lbPeriod}&batch=${encodeURIComponent(lbBatch)}`); } catch (e) { return fail(e); }
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Leaderboard · ${esc(cohort || "All cohorts")}</p><h1 class="h1">${lbPeriod === "week" ? "This week" : "All time"}</h1></div>
+      <a class="btn" href="/api/mentor/grades.csv${cq()}" download>Export grades (CSV)</a></div>
+    <p class="lead">Score is marks earned ÷ marks available across the assignments graded ${lbPeriod === "week" ? "this week (since Monday)" : "so far"}. Work not handed in counts as 0. An upload still waiting for your review isn't counted until you grade it. Bonus marks can make up lost marks, up to 100%, and break ties.</p>
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Period"><button type="button" data-p="week" aria-pressed="${lbPeriod === "week"}">This week</button><button type="button" data-p="all" aria-pressed="${lbPeriod === "all"}">All time</button></div>
+    </div>
+    <div class="tbl-wrap">${d.rows.length ? `<table class="tbl"><thead><tr><th>Rank</th><th>Student</th><th>Batch</th><th class="num">Graded</th><th class="num">Marks</th><th class="num">Score</th><th class="num">Grade</th><th class="num">Move</th></tr></thead><tbody>
+      ${d.rows.map(p => `<tr><td><b style="${p.rank <= 3 ? "color:var(--accent)" : ""}">${pad2(p.rank)}</b></td><td><b>${esc(p.name)}</b></td><td>${esc(p.batch || "—")}</td><td class="num">${p.graded}/${p.of}</td><td class="num">${p.earned}/${p.possible}</td><td class="num">${p.score}%</td><td class="num"><span class="gl">${esc(p.grade)}</span></td><td class="num"><span class="mv ${p.move > 0 ? "up" : ""}">${move(p.move)}</span></td></tr>`).join("")}
+    </tbody></table>` : `<p class="empty">${lbPeriod === "week" ? "Nothing graded this week yet." : "Nothing graded yet. Grades show up here as soon as you save them."}</p>`}</div>
+    <p class="small" style="margin-top:14px">The top 10 also show on the <a href="/#leaderboard">public site</a> as first name and last initial (for example "Asha R."). Emails are never shown there.</p>
+  </div>`;
+  app.querySelectorAll("[data-p]").forEach(b => b.addEventListener("click", () => { lbPeriod = b.dataset.p; showLeaderboard(); }));
+}
+
+/* ---------- assignments ---------- */
+async function showAssignments() {
+  setTab("assignments");
+  document.title = "VybeLab | Assignments";
+  loading("Loading assignments");
+  let d;
+  try { d = await api("/api/mentor/assignments"); } catch (e) { return fail(e); }
+  d.assignments = d.assignments.filter(a => !cohort || !a.cohort || a.cohort === cohort);
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Assignments · ${esc(cohort || "All cohorts")}</p><h1 class="h1">${d.assignments.length} assignment${d.assignments.length === 1 ? "" : "s"}</h1></div>
+      <a class="btn main" href="#/assignments/new">New assignment ${ARROW}</a></div>
+    <p class="lead">Add the next day: upload the day's sheet and VybeLab fills in the questions and marks for you to check. Publish it now, or set a time for it to open.</p>
+    <div class="tbl-wrap" style="margin-top:26px">${d.assignments.length ? `<table class="tbl"><thead><tr><th>Day</th><th>Title</th><th>Cohort</th><th class="num">Questions</th><th class="num">Marks</th><th>Due</th><th>Worksheet</th><th>Status</th><th class="num">Submitted</th><th></th></tr></thead><tbody>
+      ${d.assignments.map(a => `<tr class="link" data-id="${esc(a.id)}"><td><b>${pad2(a.day)}</b></td><td>${esc(a.title)}</td><td>${esc(a.cohort || "All")}</td><td class="num">${a.questions.length}</td><td class="num">${a.total}${a.bonus ? ` <span style="color:var(--accent)">+${a.bonus}</span>` : ""}</td><td style="white-space:nowrap">${a.due_at ? esc(fmtDate(a.due_at)) : '<span class="dim">No due date</span>'}</td><td>${a.worksheet_url ? `<a href="${esc(a.worksheet_url)}" download>Download</a>` : '<span class="dim">None</span>'}</td><td>${pubChip(a)}</td><td class="num">${a.submissions}</td><td class="num"><a class="go" href="#/assignments/${esc(a.id)}">Edit ${ARROW}</a></td></tr>`).join("")}
+    </tbody></table>` : '<p class="empty">No assignments yet.</p>'}</div>
+  </div>`;
+  app.querySelectorAll("tr.link").forEach(tr => tr.addEventListener("click", e => { if (!e.target.closest("a")) location.hash = "#/assignments/" + tr.dataset.id; }));
+}
+
+function pubChip(a) {
+  if (!a.published) return '<span class="chip">Draft</span>';
+  if (a.publish_at && new Date(a.publish_at) > new Date()) return `<span class="chip ret" title="Opens ${esc(fmtDate(a.publish_at))}"><i></i>Opens ${esc(fmtDate(a.publish_at))}</span>`;
+  return '<span class="chip sub"><i></i>Published</span>';
+}
+
+const toLocalInput = iso => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+async function showEditor(id) {
+  setTab("assignments");
+  const isNew = id === "new";
+  let a;
+  if (isNew) {
+    let next = 1;
+    try { const d = await api("/api/mentor/assignments"); next = d.assignments.filter(x => !cohort || !x.cohort || x.cohort === cohort).reduce((m, x) => Math.max(m, x.day), 0) + 1; } catch (e) {}
+    a = { day: next, title: "", subtitle: "", topics: [], instructions: ["Solve all questions in Jupyter Notebook, one cell (or more) per question.", "Type every program yourself. Do not copy and paste.", "Run each program and check that the output matches the example.", "Add a comment (#) above important lines to explain what they do.", `Save your notebook as Day${next}_Practice_YourName.ipynb and upload it here.`], checklist: ["All questions are solved and every cell runs.", "Output matches the examples.", "Comments explain the code.", "The file is saved with the correct name."], questions: [{ title: "", marks: 5, bonus: 0 }], due_at: null, file_prefix: "", published: true, publish_at: null, cohort: cohort || null, submissions: 0 };
+  } else {
+    loading("Loading assignment");
+    try { a = await api("/api/mentor/assignments/" + encodeURIComponent(id)); } catch (e) { return fail(e); }
+  }
+  document.title = isNew ? "VybeLab | New assignment" : `VybeLab | Edit Day ${a.day}`;
+  app.innerHTML = `<div class="page" style="max-width:980px">
+    <a class="crumb" href="#/assignments">&larr; All assignments</a>
+    <p class="kicker" style="margin-top:20px">${isNew ? "/ New assignment" : "/ Edit assignment"}</p>
+    <h1 class="h1">${isNew ? "Day " + pad2(a.day) : esc(a.title)}</h1>
+    ${a.submissions ? `<div class="notice" style="margin-top:20px">${a.submissions} student${a.submissions > 1 ? "s have" : " has"} already submitted. Changing questions or marks doesn't change grades already given.</div>` : ""}
+    <form id="aForm" novalidate>
+      <section class="box sheetbox" style="margin-top:24px"><h3>Fill from the day's sheet</h3>
+        <label class="drop" id="shDrop" tabindex="0" style="min-height:120px"><b>Drop the day's sheet here</b><p class="small">or click to choose · Word (.docx), text (.txt), Markdown (.md) or notebook (.ipynb)</p><input type="file" id="shIn" accept=".docx,.txt,.md,.ipynb" hidden></label>
+        <p class="small" style="margin-top:10px">VybeLab reads the title, topics, instructions, each question with its marks and bonus, and the checklist. Check everything below before saving. The sheet is also attached for students to download.</p>
+        <div id="shRes"></div>
+      </section>
+      <section class="box"><h3>Basics</h3><div class="formgrid">
+        <label class="field"><span>Day</span><input class="input" id="aDay" type="number" min="1" max="999" value="${esc(a.day)}" required></label>
+        <label class="field"><span>Due date (optional)</span><input class="input" id="aDue" type="datetime-local" value="${toLocalInput(a.due_at)}"></label>
+        <label class="field wide"><span>Title</span><input class="input" id="aTitle" maxlength="120" required value="${esc(a.title)}" placeholder="Lists and loops"></label>
+        <label class="field wide"><span>Subtitle</span><input class="input" id="aSub" maxlength="240" value="${esc(a.subtitle || "")}" placeholder="Python basics: lists, for loops and range()"></label>
+        <label class="field"><span>File name starts with</span><input class="input" id="aPrefix" maxlength="60" value="${esc(a.file_prefix || "")}" placeholder="Day${esc(a.day)}_Practice_"></label>
+        <label class="field"><span>Cohort</span><select class="input" id="aCohort"><option value="">All cohorts</option>${(cohorts || []).map(c => `<option ${c.name === a.cohort ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+        <div class="field wide"><span>When students see it</span><div class="pubopts">
+          <label><input type="radio" name="aWhen" value="now" ${a.published && !(a.publish_at && new Date(a.publish_at) > new Date()) ? "checked" : ""}> Publish now</label>
+          <label><input type="radio" name="aWhen" value="at" ${a.published && a.publish_at && new Date(a.publish_at) > new Date() ? "checked" : ""}> Open at <input class="input" id="aAt" type="datetime-local" value="${toLocalInput(a.publish_at)}"></label>
+          <label><input type="radio" name="aWhen" value="draft" ${a.published ? "" : "checked"}> Save as a draft (hidden from students)</label>
+        </div></div>
+        <label class="check wide strictopt"><input type="checkbox" id="aStrict" ${a.strict !== false ? "checked" : ""}> <span><b>Strict mode</b>: students must type the code in the portal. No notebook uploads, copy and paste are blocked, and leaving the page 3 times locks the day.</span></label>
+      </div></section>
+      <section class="box"><h3>Questions and marks</h3>
+        <div class="qe-h"><span>#</span><span>Question</span><span>Marks</span><span>Bonus</span><span></span></div>
+        <div id="qRows"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap">
+          <button class="btn" type="button" id="addQ">+ Add question</button>
+          <b id="qTotal"></b>
+        </div>
+      </section>
+      <section class="box"><h3>For students</h3>
+        <label class="field"><span>Topics (one per line)</span><textarea class="input" id="aTopics" rows="4">${esc((a.topics || []).join("\n"))}</textarea></label>
+        <label class="field"><span>Instructions (one per line)</span><textarea class="input" id="aInstr" rows="5">${esc((a.instructions || []).join("\n"))}</textarea></label>
+        <label class="field"><span>Before-you-submit checklist (one per line)</span><textarea class="input" id="aCheck" rows="4">${esc((a.checklist || []).join("\n"))}</textarea></label>
+      </section>
+      <section class="box"><h3>Worksheet</h3>
+        <p class="small" style="margin-bottom:12px">${a.worksheet_url ? `Current: <a href="${esc(a.worksheet_url)}" download>${esc(a.worksheet)}</a>. Choose a file to replace it.` : "Students can download this from the assignment page. Word, PDF, notebook or text file, up to 10 MB."} A sheet you read above is attached automatically unless you choose a different file here.</p>
+        <input type="file" id="aWs" accept=".docx,.pdf,.ipynb,.txt,.md" class="input" style="padding:10px">
+      </section>
+      <p class="err" id="aErr" role="alert" hidden></p>
+      <div class="actions" style="margin-top:22px"><button class="btn main" type="submit" id="aSave">${isNew ? "Create assignment" : "Save changes"} ${ARROW}</button><a class="btn" href="#/assignments">Cancel</a></div>
+    </form>
+  </div>`;
+  const rows = document.getElementById("qRows");
+  const addRow = q => {
+    const div = document.createElement("div");
+    div.className = "qe";
+    div.innerHTML = `<span class="n"></span><input class="input qt" maxlength="160" placeholder="Short title, such as Print and comments" value="${esc(q.title)}" aria-label="Question title"><input class="input qm" type="number" min="0.5" step="0.5" value="${esc(q.marks)}" aria-label="Marks"><input class="input qb" type="number" min="0" step="0.5" value="${esc(q.bonus || 0)}" aria-label="Bonus marks"><button class="rm" type="button" aria-label="Remove question">✕</button><textarea class="input qx" rows="3" maxlength="4000" placeholder="Full question for students: what to do, expected output and hints. Students see this above their code box." aria-label="Question details">${esc(q.text || "")}</textarea>`;
+    div.querySelector(".rm").addEventListener("click", () => { if (rows.children.length > 1) { div.remove(); renum(); } });
+    div.querySelectorAll("input").forEach(i => i.addEventListener("input", renum));
+    rows.appendChild(div);
+  };
+  const renum = () => {
+    let t = 0, b = 0;
+    [...rows.children].forEach((r, i) => { r.querySelector(".n").textContent = "Q" + (i + 1); t += Number(r.querySelector(".qm").value) || 0; b += Number(r.querySelector(".qb").value) || 0; });
+    document.getElementById("qTotal").textContent = `Total ${n2(t)} marks${b ? ` +${n2(b)} bonus` : ""}`;
+  };
+  (a.questions.length ? a.questions : [{ title: "", marks: 5, bonus: 0 }]).forEach(addRow);
+  renum();
+  document.getElementById("addQ").addEventListener("click", () => { addRow({ title: "", marks: 5, bonus: 0 }); renum(); rows.lastChild.querySelector(".qt").focus(); });
+  document.getElementById("aDay").addEventListener("input", e => (document.getElementById("aPrefix").placeholder = `Day${e.target.value}_Practice_`));
+  document.getElementById("aAt").addEventListener("input", () => { app.querySelector('input[name="aWhen"][value="at"]').checked = true; });
+  let sheetFile = null;
+  const shDrop = document.getElementById("shDrop"), shIn = document.getElementById("shIn"), shRes = document.getElementById("shRes");
+  const readSheet = async file => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { shRes.innerHTML = '<p class="err">That file is larger than 10 MB.</p>'; return; }
+    shRes.innerHTML = '<p class="small" style="margin-top:12px"><span class="spin"></span> Reading ' + esc(file.name) + "</p>";
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      const r = await api("/api/mentor/sheet", { method: "POST", body: { filename: file.name, content: btoa(s) } });
+      const set = (id2, v) => { if (v != null && v !== "") document.getElementById(id2).value = v; };
+      set("aDay", r.day); set("aTitle", r.title); set("aSub", r.subtitle); set("aPrefix", r.file_prefix);
+      if (r.topics.length) set("aTopics", r.topics.join("\n"));
+      if (r.instructions.length) set("aInstr", r.instructions.join("\n"));
+      if (r.checklist.length) set("aCheck", r.checklist.join("\n"));
+      if (r.questions.length) { rows.innerHTML = ""; r.questions.forEach(q => addRow({ title: q.title, marks: q.marks ?? "", bonus: q.bonus || 0, text: q.text })); renum(); }
+      if (/\.(docx|ipynb|txt|md)$/i.test(file.name)) sheetFile = file;
+      const total = r.questions.reduce((m, q) => m + (Number(q.marks) || 0), 0), bonus = r.questions.reduce((m, q) => m + (Number(q.bonus) || 0), 0);
+      shRes.innerHTML = `<div class="notice" style="margin-top:12px"><b>Read ${esc(file.name)}.</b> Day ${esc(r.day ?? "?")} · ${r.questions.length} question${r.questions.length === 1 ? "" : "s"} · ${n2(total)} marks${bonus ? ` +${n2(bonus)} bonus` : ""} · ${r.topics.length} topics · ${r.checklist.length} checklist items. Check the form below, then save.
+        ${r.warnings.length ? `<ul class="warnlist">${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+      document.getElementById("aPrefix").placeholder = `Day${document.getElementById("aDay").value}_Practice_`;
+      if (isNew) app.querySelector(".h1").textContent = "Day " + pad2(document.getElementById("aDay").value) + (r.title ? ": " + r.title : "");
+    } catch (e2) { shRes.innerHTML = `<p class="err">${esc(e2.message)}</p>`; }
+  };
+  shDrop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shIn.click(); } });
+  shIn.addEventListener("change", () => readSheet(shIn.files[0]));
+  ["dragenter", "dragover"].forEach(k => shDrop.addEventListener(k, e => { e.preventDefault(); shDrop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(k => shDrop.addEventListener(k, e => { e.preventDefault(); shDrop.classList.remove("over"); }));
+  shDrop.addEventListener("drop", e => readSheet(e.dataTransfer.files[0]));
+  const lines = id2 => document.getElementById(id2).value.split("\n").map(s => s.trim()).filter(Boolean);
+  const err = document.getElementById("aErr"), save = document.getElementById("aSave"), saveL = save.innerHTML;
+  document.getElementById("aForm").addEventListener("submit", async e => {
+    e.preventDefault(); err.hidden = true;
+    const due = document.getElementById("aDue").value;
+    const body = {
+      day: Number(document.getElementById("aDay").value), title: document.getElementById("aTitle").value, subtitle: document.getElementById("aSub").value,
+      due_at: due ? new Date(due).toISOString() : null, file_prefix: document.getElementById("aPrefix").value.trim(), strict: document.getElementById("aStrict").checked,
+      cohort: document.getElementById("aCohort").value || null,
+      topics: lines("aTopics"), instructions: lines("aInstr"), checklist: lines("aCheck"),
+      questions: [...rows.children].map(r => ({ title: r.querySelector(".qt").value, marks: Number(r.querySelector(".qm").value), bonus: Number(r.querySelector(".qb").value) || 0, text: r.querySelector(".qx").value })),
+    };
+    const when = (app.querySelector('input[name="aWhen"]:checked') || {}).value || "now";
+    const at = document.getElementById("aAt").value;
+    if (when === "at" && !at) { err.textContent = "Choose the date and time it opens."; err.hidden = false; return; }
+    body.published = when !== "draft";
+    body.publish_at = when === "at" ? new Date(at).toISOString() : null;
+    const file = document.getElementById("aWs").files[0] || sheetFile;
+    if (file && file.size > 10 * 1024 * 1024) { err.textContent = "The worksheet is larger than 10 MB."; err.hidden = false; return; }
+    save.disabled = true; save.innerHTML = '<span class="spin"></span> Saving';
+    try {
+      const saved = await api(isNew ? "/api/mentor/assignments" : "/api/mentor/assignments/" + encodeURIComponent(a.id), { method: "POST", body });
+      if (file) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        await api(`/api/mentor/assignments/${encodeURIComponent(saved.id)}/worksheet`, { method: "POST", body: { filename: file.name, content: btoa(s) } });
+      }
+      const opens = saved.published && saved.publish_at && new Date(saved.publish_at) > new Date();
+      toast((isNew ? `Day ${saved.day} created` : "Changes saved") + (!saved.published ? " as a draft" : opens ? `. It opens ${fmtDate(saved.publish_at)}` : isNew ? " and published" : ""));
+      location.hash = "#/assignments";
+    } catch (e2) {
+      err.textContent = e2.message; err.hidden = false;
+      save.disabled = false; save.innerHTML = saveL;
+    }
+  });
+}
+
+/* ---------- routing ---------- */
+async function loadCohorts() {
+  try { cohorts = (await api("/api/mentor/cohorts")).cohorts; } catch (e) { cohorts = cohorts || []; }
+  if (cohort && !cohorts.some(c => c.name === cohort)) { cohort = ""; localStorage.removeItem("vl-m-cohort"); }
+  const sel = document.getElementById("cohortSel");
+  sel.innerHTML = `<option value="">All cohorts</option>${cohorts.map(c => `<option ${c.name === cohort ? "selected" : ""}>${esc(c.name)}</option>`).join("")}<option value="__new">+ New cohort…</option>`;
+}
+document.getElementById("cohortSel").addEventListener("change", async e => {
+  if (e.target.value === "__new") {
+    e.target.value = cohort;
+    const name = (prompt("Name of the new cohort, for example Cohort 5") || "").trim();
+    if (!name) return;
+    try { const c = await api("/api/mentor/cohorts", { method: "POST", body: { name } }); toast(c.name + " created. Import its class on the Students tab."); cohort = c.name; }
+    catch (e2) { toast(e2.message); return; }
+  } else cohort = e.target.value;
+  if (cohort) localStorage.setItem("vl-m-cohort", cohort); else localStorage.removeItem("vl-m-cohort");
+  await loadCohorts();
+  route();
+});
+
+async function route() {
+  if (!me) return showLogin();
+  if (me.role !== "mentor" && me.role !== "admin") { me = null; return showLogin("You're logged in as a student. Log in with a mentor account to open the dashboard."); }
+  topBar.hidden = false;
+  document.getElementById("whoName").textContent = me.name;
+  document.getElementById("whoRole").textContent = me.role === "admin" ? "Admin" : "Mentor";
+  if (!cohorts) await loadCohorts();
+  window.scrollTo(0, 0);
+  const [path, query] = location.hash.slice(1).split("?");
+  const params = new URLSearchParams(query || "");
+  let m;
+  if ((m = path.match(/^\/s\/(\d+)$/))) return showSubmission(m[1]);
+  if (path === "/students") return showStudents();
+  if (path === "/leaderboard") return showLeaderboard();
+  if (path === "/assignments") return showAssignments();
+  if ((m = path.match(/^\/assignments\/([a-z0-9-]+)$/))) return showEditor(m[1]);
+  return showReview(query ? params : null);
+}
+addEventListener("hashchange", route);
+
+document.getElementById("logout").addEventListener("click", async () => {
+  try { await api("/api/logout", { method: "POST", body: {} }); } catch (e) {}
+  me = null; history.replaceState(null, "", "/mentor"); route();
+});
+
+(async () => {
+  try { me = (await api("/api/me", { isLogin: true })).user; } catch (e) { me = null; }
+  route();
+})();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"vybelab","runtimeExecutable":"python3","runtimeArgs":["server.py","--port","8740"],"port":8740}]}

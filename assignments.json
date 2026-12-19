@@ -1,0 +1,141 @@
+[
+  {
+    "id": "day-1",
+    "day": 1,
+    "title": "Variables, data types, input and strings",
+    "subtitle": "Python basics: print(), comments, variables, data types, input() and strings",
+    "total": 28,
+    "bonus": 2,
+    "due_at": null,
+    "worksheet": "day-1-worksheet.docx",
+    "file_prefix": "Day1_Practice_",
+    "topics": [
+      "print() and comments",
+      "Variables and naming rules",
+      "Data types: int, float, str, bool and type()",
+      "input()",
+      "String concatenation with +"
+    ],
+    "instructions": [
+      "Solve all 5 questions in Jupyter Notebook, one cell (or more) per question.",
+      "Type every program yourself. Do not copy and paste.",
+      "Run each program and check that the output matches the example.",
+      "Add a comment (#) above important lines to explain what they do.",
+      "Save your notebook as Day1_Practice_YourName.ipynb and upload it here."
+    ],
+    "questions": [
+      {
+        "n": 1,
+        "title": "Print and comments",
+        "marks": 5,
+        "bonus": 0,
+        "text": "Write a program that prints three lines: your name, your city and the course you are learning. Put a comment above each print() that explains what it does.\n\nExpected output (example):\nAshritha\nHyderabad\nPython\n\nHint: comments start with #, and text inside print() needs quotes."
+      },
+      {
+        "n": 2,
+        "title": "Variable naming rules",
+        "marks": 5,
+        "bonus": 0,
+        "text": "Look at these 6 variable names. Decide which are valid and which are invalid, and write the reason for each invalid one in a comment. Then run them in Python to check yourself.\n\nfirst_name = \"Asha\"\n2nd_place = \"Ravi\"\nLast-Name = \"Rao\"\nCITY = \"Vijayawada\"\nmy age = 25\nscore1 = 90\n\nThen rewrite each invalid name so that it works.\n\nHint: use only letters, digits and _. A name cannot start with a digit, and it cannot contain spaces or -."
+      },
+      {
+        "n": 3,
+        "title": "Data types and type()",
+        "marks": 5,
+        "bonus": 2,
+        "text": "Create four variables, one for each data type: int, float, str and bool. Use your own values, such as your age, your height, your name and whether you are a student. For each variable, print the value and then print its type.\n\nExpected output (example):\n25\n<class 'int'>\n5.7\n<class 'float'>\n…and so on for the other two.\n\nBonus (2 marks): before running it, predict what type(\"42\") prints. Then run it. Is \"42\" an int or a str, and why? Write your answer in a comment."
+      },
+      {
+        "n": 4,
+        "title": "input() and string concatenation",
+        "marks": 5,
+        "bonus": 0,
+        "text": "Ask the user for their first name, middle name and last name using input(). Join them and print the full name with a space between the parts.\n\nExpected output (example):\nEnter first name: Ravi\nEnter middle name: Kumar\nEnter last name: Reddy\nMy name is Ravi Kumar Reddy\n\nHint: if you join the names without spaces you get RaviKumarReddy. Add \" \" between them, like first + \" \" + middle."
+      },
+      {
+        "n": 5,
+        "title": "Mini profile card",
+        "marks": 8,
+        "bonus": 0,
+        "text": "Ask for the user's name, city and age, then print a profile card in this format:\n\nEnter your name: Asha\nEnter your city: Guntur\nEnter your age: 22\n----- PROFILE -----\nName: Asha\nCity: Guntur\nAge: 22\n-------------------\n\nThen answer these two questions in comments:\n1. Use type() to print the type of the age variable. What type is it, even though the user typed digits?\n2. Try print(age + 1). What error do you get, and why?\n\nHint: input() always returns a string. You will learn how to fix the error in the next topic (type casting)."
+      }
+    ],
+    "checklist": [
+      "All 5 questions are solved and every cell runs.",
+      "Output matches the examples.",
+      "Comments explain the code.",
+      "Variable names follow the naming rules.",
+      "The file is saved with the correct name."
+    ]
+  },
+  {
+    "id": "day-2",
+    "day": 2,
+    "title": "Operators and strings",
+    "subtitle": "Python basics: operators, string operators, string functions, indexing and slicing",
+    "total": 30,
+    "bonus": 2,
+    "due_at": null,
+    "worksheet": "day-2-worksheet.docx",
+    "file_prefix": "Day2_Practice_",
+    "topics": [
+      "Arithmetic operators",
+      "Comparison operators",
+      "Logical operators",
+      "String operators + and *",
+      "String functions",
+      "Indexing and slicing"
+    ],
+    "instructions": [
+      "Solve all 5 questions in Jupyter Notebook, one cell (or more) per question.",
+      "Type every program yourself. Do not copy and paste.",
+      "Run each program and check that the output matches the example.",
+      "Add a comment (#) above important lines to explain what they do.",
+      "Save your notebook as Day2_Practice_YourName.ipynb and upload it here."
+    ],
+    "questions": [
+      {
+        "n": 1,
+        "title": "Arithmetic operators",
+        "marks": 5,
+        "bonus": 2,
+        "text": "Ask the user for two integers and print their sum, difference, product, division, floor division, power and remainder, each with a label.\n\nExpected output (example):\nEnter first number: 17\nEnter second number: 5\nSum: 22\nDifference: 12\nProduct: 85\nDivision: 3.4\nFloor division: 3\nPower: 1419857\nRemainder: 2\n\nHint: input() returns a string, so wrap it as int(input(\"...\")) before doing any arithmetic.\n\nBonus (2 marks): before running it, predict what print(-7 // 2) prints. Then run it. Why is the answer not -3? Write your answer in a comment."
+      },
+      {
+        "n": 2,
+        "title": "Comparison and logical operators",
+        "marks": 5,
+        "bonus": 0,
+        "text": "Create two variables, a = 15 and b = 20. Print the result of each of these 8 expressions, one per line:\n\na > b\na < b\na == b\na != b\na >= 15\na > 10 and b > 10\na > 20 or b > 25\nnot a > b\n\nExpected output:\nFalse\nTrue\nFalse\nTrue\nTrue\nTrue\nFalse\nTrue\n\nHint: write your prediction as a comment above each line before you run it."
+      },
+      {
+        "n": 3,
+        "title": "String operators and functions",
+        "marks": 6,
+        "bonus": 0,
+        "text": "Ask the user to type a full name (extra spaces at the start and end are fine). Remove the extra spaces, then print the name, its length, uppercase, lowercase, the name with spaces replaced by _, the position of the letter S, and the name split into a list of words. Finally print a line of 20 dashes using the * operator.\n\nExpected output (example):\nEnter full name:   Vybe School\nName: Vybe School\nLength: 11\nUpper: VYBE SCHOOL\nLower: vybe school\nReplaced: Vybe_School\nPosition of S: 5\nWords: ['Vybe', 'School']\n--------------------\n\nHint: use strip(), len(), upper(), lower(), replace(\" \", \"_\"), find(\"S\") and split(). \"-\" * 20 repeats the dash 20 times."
+      },
+      {
+        "n": 4,
+        "title": "Indexing and slicing",
+        "marks": 6,
+        "bonus": 0,
+        "text": "Part A (4 marks): create s = \"VybeSchool\" and print these 8 values, one per line: s[0], s[-1], s[4], s[0:4], s[4:], s[::2], s[::-1], s[-6:-2].\n\nPart B (2 marks): ask the user for a word and print its first character, its last character and the word reversed.\n\nExpected output (example):\nV\nl\nS\nVybe\nSchool\nVbSho\nloohcSebyV\nScho\nEnter a word: Mahesh\nFirst: M\nLast: h\nReversed: hsehaM\n\nHint: indexes start at 0 and negative indexes count from the end. In s[start:stop], the stop index is not included."
+      },
+      {
+        "n": 5,
+        "title": "Result card",
+        "marks": 8,
+        "bonus": 0,
+        "text": "Ask for a first name, a last name and the marks in three subjects. Print a result card with the full name in capitals, a username (first 3 letters of the first name plus last 3 letters of the last name, in lowercase), the total, the average, and whether the student passed. Passing means the average is at least 40 and every subject is at least 35.\n\nExpected output (example):\nEnter first name: Asha\nEnter last name: Rao\nEnter marks 1: 60\nEnter marks 2: 45\nEnter marks 3: 38\n----- RESULT CARD -----\nName: ASHA RAO\nUsername: ashrao\nTotal: 143\nAverage: 47.666666666666664\nPassed: True\n-----------------------\n\nThen answer these two questions in comments:\n1. What is the type of a marks value straight after input(), and what do you get if you print \"5\" * 3 and 5 * 3? Explain why they differ.\n2. Change the marks to 60, 45 and 30. Which part of the pass condition fails now, and what does the program print?\n\nHint: use first[:3].lower() + last[-3:].lower() for the username, and \"and\" to join the three subject checks with the average check."
+      }
+    ],
+    "checklist": [
+      "All 5 questions are solved and every cell runs.",
+      "Output matches the examples.",
+      "Comments explain the code.",
+      "Inputs are converted with int() where numbers are needed.",
+      "The file is saved with the correct name."
+    ]
+  }
+]

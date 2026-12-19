@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VybeLab | Admin</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23101010'/%3E%3Cpath d='M3 4h2.3L8 10.2 10.7 4H13L9 12.5H7z' fill='%23ff8a3d'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/sometype-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/dash.css">
+<style>
+/* admin-only */
+:root{--s1:#e46f22;--s2:#5e93e6;--s3:#ab9532}  /* chart colours, checked for colour-blind safety on the dark panel */
+.arole{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:clamp(22px,3vw,34px)}
+.kpi{padding:16px 18px;box-shadow:1px 0 0 var(--line),0 1px 0 var(--line)}
+#addF .formgrid .field{margin-top:18px}
+@media (min-width:1001px){.tabs{flex-wrap:nowrap}.tabs a{padding:0 11px}}
+.kpi b{display:block;font-size:clamp(26px,2.8vw,36px);letter-spacing:-.04em;line-height:1.05}
+.kpi span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.kpi small{display:block;margin-top:4px;font-size:12px;color:var(--faint)}
+.kpi.hot b{color:var(--accent)}
+.cards{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;margin-top:14px}
+.cards>.box{margin:0}
+.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+.box h3 .r{float:right;text-transform:none;letter-spacing:0;color:var(--faint)}
+.box h3 a{color:var(--accent);text-decoration:none}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--dim);margin:-4px 0 10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+svg.chart{display:block;width:100%;height:auto;overflow:visible}
+svg.chart text{fill:var(--dim);font:11px "Sometype Mono",ui-monospace,monospace}
+svg.chart .grid{stroke:rgba(242,237,230,.08);stroke-width:1}
+svg.chart .axis{stroke:rgba(242,237,230,.22);stroke-width:1}
+svg.chart .hit{fill:transparent}
+svg.chart .hit:hover{fill:rgba(242,237,230,.05)}
+.hbars{display:grid;gap:10px}
+.hb{display:grid;grid-template-columns:minmax(90px,30%) minmax(0,1fr) auto;gap:12px;align-items:center;font-size:13px}
+.hb .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb .t{height:12px;border-radius:0 4px 4px 0;background:rgba(242,237,230,.06);overflow:hidden}
+.hb .t span{display:block;height:100%;background:var(--s1);border-radius:0 4px 4px 0;min-width:2px}
+.hb .v{font-size:12px;color:var(--dim);min-width:4.5em;text-align:right}
+.seg3{display:flex;height:28px;gap:2px;border-radius:6px;overflow:hidden}
+.seg3 span{display:block;height:100%}
+.feed{list-style:none;font-size:13px}
+.feed li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:9px 0;border-top:1px solid var(--line)}
+.feed li:first-child{border-top:0}
+.feed time{font-size:11px;color:var(--faint);white-space:nowrap;padding-top:2px}
+.feed b{font-weight:700}
+.feed em{font-style:normal;color:var(--dim)}
+.mini{list-style:none;font-size:13px}
+.mini li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.mini li:first-child{border-top:0}
+.mini a{text-decoration:none}.mini a:hover{color:var(--accent)}
+.tip{position:fixed;z-index:200;pointer-events:none;background:var(--text);color:var(--bg);font-size:12px;line-height:1.45;padding:8px 10px;border-radius:8px;max-width:260px;box-shadow:0 10px 30px rgba(0,0,0,.5);opacity:0;transition:opacity .12s}
+.tip.on{opacity:1}
+.tip b{display:block}
+.coh-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px;margin-top:22px}
+.coh{display:block;text-decoration:none;border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--panel);transition:border-color .2s}
+.coh:hover{border-color:var(--accent)}
+.coh .t{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.coh h2{font-size:20px;letter-spacing:-.03em;line-height:1.2}
+.coh code{font:inherit;font-size:11px;letter-spacing:.08em;color:var(--accent);border:1px solid rgba(255,138,61,.5);border-radius:5px;padding:2px 6px}
+.coh .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.coh .nums b{display:block;font-size:22px;letter-spacing:-.03em}
+.coh .nums span{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.coh .bar{margin-top:14px}
+.coh p{font-size:12px;color:var(--dim);margin-top:8px}
+.coh.new{display:grid;place-items:center;text-align:center;border-style:dashed;color:var(--dim);min-height:200px}
+.coh.new b{font-size:34px;line-height:1;color:var(--accent);display:block}
+.drop{display:grid;place-items:center;text-align:center;gap:8px;min-height:150px;padding:22px;border:1.5px dashed var(--line2);border-radius:12px;background:var(--raise);cursor:pointer;transition:border-color .2s}
+.drop:hover,.drop.over{border-color:var(--accent)}
+.drop b{font-size:15px}.drop p{font-size:12px;color:var(--dim)}
+pre.sample{margin-top:10px;font:inherit;font-size:12px;line-height:1.55;color:var(--dim);background:var(--raise);border:1px solid var(--line);border-radius:9px;padding:10px 12px;overflow-x:auto}
+.result{margin-top:16px}
+.result .tbl-wrap{max-height:340px;overflow:auto}
+.pwcell{font-weight:700;color:var(--accent);letter-spacing:.04em}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.danger-zone{border-color:rgba(255,120,100,.5)}
+.danger-zone h3{color:#ffb3a8}
+.btn.bad{border-color:rgba(255,120,100,.6);color:#ffb3a8}
+.btn.bad:hover{background:rgba(255,90,70,.12);color:#ffd2cb;border-color:#ff8a7a}
+.dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px;margin-top:6px}
+.dl a{display:block;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--raise);transition:border-color .2s}
+.dl a:hover{border-color:var(--accent)}
+.dl b{display:block}.dl span{font-size:12px;color:var(--dim)}
+.banner{margin-top:22px;border:1px solid rgba(255,196,107,.55);background:rgba(255,196,107,.07);border-radius:12px;padding:14px 16px;font-size:14px;display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}
+.banner a{color:var(--accent)}
+.gbox .field:first-of-type{margin-top:6px}
+.gbox p{font-size:14px;color:var(--dim)}
+.gbox .row2{display:flex;gap:10px;margin-top:20px}.gbox .row2 .btn{flex:1}
+.pct{font-size:12px;color:var(--dim)}
+.tbl td.nm b{display:block}.tbl td.nm span{display:block;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.tbl .acts{flex-wrap:nowrap}
+.tbl .acts .btn.bad{border-color:rgba(255,120,100,.45)}
+.empty-chart{display:grid;place-items:center;min-height:160px;color:var(--faint);font-size:13px;text-align:center}
+@media (max-width:1000px){.c4,.c5,.c6,.c7,.c8{grid-column:span 12}}
+</style>
+</head>
+<body>
+<header class="top" id="top" hidden>
+  <a class="brand" href="#/overview" aria-label="Admin panel"><b>VYBELAB</b><span>Admin<br>panel</span></a>
+  <nav class="tabs" aria-label="Admin sections">
+    <a href="#/overview" data-tab="overview">Overview</a>
+    <a href="#/cohorts" data-tab="cohorts">Cohorts</a>
+    <a href="#/students" data-tab="students">Students</a>
+    <a href="#/mentors" data-tab="mentors">Mentors</a>
+    <a href="#/assignments" data-tab="assignments">Assignments</a>
+    <a href="#/insights" data-tab="insights">Insights</a>
+  </nav>
+  <div class="who">
+    <div class="who-n"><b id="whoName"></b><span class="arole">Admin · <a href="#/settings" style="color:inherit">Settings</a></span></div>
+    <button class="btn" id="logout">Log out</button>
+  </div>
+</header>
+<main id="app"><p class="loading"><span class="spin"></span>&nbsp; Loading</p></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<template id="tLogin">
+  <section class="login">
+    <div class="login-top">
+      <a class="brand" href="/"><b>VYBELAB</b><span>Powered by<br>VybeSchool</span></a>
+      <a class="back" href="/">&larr; Back to site</a>
+    </div>
+    <form class="card" id="loginForm" novalidate>
+      <p class="kicker">/ Admin login</p>
+      <h1>RUN THE LAB</h1>
+      <p>Cohorts, students, mentors and insights, all in one place.</p>
+      <label class="field"><span>Admin username</span><input class="input" id="username" autocomplete="username" required spellcheck="false" autocapitalize="off"></label>
+      <label class="field"><span>Password</span>
+        <span class="pw"><input class="input" id="password" type="password" autocomplete="current-password" required spellcheck="false"><button type="button" id="showPw" aria-label="Show password">SHOW</button></span>
+      </label>
+      <p class="err" id="loginErr" role="alert" hidden></p>
+      <button class="btn main" id="loginBtn" type="submit">Log in <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg></button>
+      <p class="foot">Mentor? <a href="/mentor">Mentor login</a> · Student? <a href="/login">Student login</a></p>
+    </form>
+  </section>
+</template>
+
+<script>
+{
+const app = document.getElementById("app");
+const topBar = document.getElementById("top");
+const ARROW = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg>';
+const DOWN = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v9M4 7l4 4 4-4M3 14h10"/></svg>';
+let me = null;
+let stuFilt = { cohort: "", q: "", show: "active" };
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtDate = iso => { if (!iso) return "—"; try { return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch (e) { return iso; } };
+const fmtDay = iso => { if (!iso) return "—"; try { return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso)); } catch (e) { return iso; } };
+const shortDay = k => { const [y, m, d] = k.split("-").map(Number); return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(new Date(y, m - 1, d)); };
+const ago = iso => {
+  if (!iso) return "never";
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  if (s < 86400 * 30) return Math.floor(s / 86400) + " d ago";
+  return fmtDay(iso);
+};
+const hrs = h => h == null ? "—" : h < 1 ? Math.max(1, Math.round(h * 60)) + " min" : h + " h";
+const pc = v => v == null ? "—" : v + "%";
+const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3600);
+}
+
+async function api(path, opts = {}) {
+  const headers = { "X-VybeLab": "1" };
+  if (opts.body) headers["Content-Type"] = "application/json";
+  let r;
+  try {
+    r = await fetch(path, { method: opts.method || (opts.body ? "POST" : "GET"), headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin" });
+  } catch (e) { throw new Error("Can't reach VybeLab. Check your connection and try again."); }
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  if ((r.status === 401 || r.status === 403) && !opts.isLogin) { me = null; route(); throw new Error(d.error || "Please log in."); }
+  if (!r.ok) throw new Error(d.error || "Something went wrong. Please try again.");
+  return d;
+}
+
+function loading(msg) { app.innerHTML = `<p class="loading"><span class="spin"></span>&nbsp; ${esc(msg || "Loading")}</p>`; }
+function fail(e) {
+  app.innerHTML = `<div class="page"><p class="kicker">/ Something went wrong</p><h1 class="h1">Couldn't load this</h1><p class="lead">${esc(e.message)}</p><p style="margin-top:22px"><a class="btn" href="#/overview">Back to overview</a></p></div>`;
+}
+function setTab(name) {
+  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+}
+
+/* ---------- tooltips: any element with data-tip ---------- */
+const tip = document.getElementById("tip");
+document.addEventListener("mouseover", e => {
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (!el) { tip.classList.remove("on"); return; }
+  tip.innerHTML = el.dataset.tip; tip.classList.add("on");
+});
+document.addEventListener("mousemove", e => {
+  if (!tip.classList.contains("on")) return;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY - h - 12;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+  if (y < 8) y = e.clientY + 18;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+});
+document.addEventListener("scroll", () => tip.classList.remove("on"), true);
+
+/* ---------- dialogs ---------- */
+function dialog({ title, body, ok = "OK", tone = "", cancel = "Cancel", onOk }) {
+  const m = document.createElement("div");
+  m.className = "gmodal";
+  m.innerHTML = `<form class="gbox ${tone}" role="alertdialog" aria-modal="true" aria-labelledby="dTitle" novalidate>
+    <h2 id="dTitle">${esc(title)}</h2>${body}<p class="err" id="dErr" role="alert" hidden></p>
+    <div class="row2">${cancel ? `<button type="button" class="btn" data-x>${esc(cancel)}</button>` : ""}<button class="btn main${tone === "bad" ? " danger" : ""}" type="submit">${esc(ok)}</button></div></form>`;
+  document.body.appendChild(m);
+  const close = () => m.remove();
+  m.querySelector("[data-x]")?.addEventListener("click", close);
+  m.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  const f = m.querySelector("form"), err = m.querySelector("#dErr"), btn = f.querySelector("button[type=submit]");
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!onOk) return close();
+    err.hidden = true; btn.disabled = true;
+    try { const keep = await onOk(f); if (!keep) close(); }
+    catch (e2) { err.textContent = e2.message; err.hidden = false; }
+    btn.disabled = false;
+  });
+  (f.querySelector("input,select") || btn).focus();
+  return m;
+}
+
+/* ---------- charts (plain SVG, no outside code) ---------- */
+function niceMax(v) {
+  if (v <= 4) return 4;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+
+// days: [{day, n}] per series; series: [{name, color, data}]
+function lineChart(series, { height = 210 } = {}) {
+  const days = series[0].data.map(d => d.day);
+  const W = 640, H = height, L = 34, R = 10, T = 12, B = 26;
+  const max = niceMax(Math.max(1, ...series.flatMap(s => s.data.map(d => d.n))));
+  const x = i => L + (W - L - R) * (days.length === 1 ? 0.5 : i / (days.length - 1));
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let g = "";
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4, yy = y(v);
+    g += `<line class="${k ? "grid" : "axis"}" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end">${Math.round(v)}</text>`;
+  }
+  const step = Math.ceil(days.length / 6);
+  days.forEach((d, i) => { if (i % step === 0 || i === days.length - 1) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${shortDay(d)}</text>`; });
+  const paths = series.map(s => {
+    const pts = s.data.map((d, i) => `${x(i).toFixed(1)},${y(d.n).toFixed(1)}`).join(" ");
+    const last = s.data.length - 1;
+    return `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+            <circle cx="${x(last)}" cy="${y(s.data[last].n)}" r="4" fill="${s.color}" stroke="var(--panel)" stroke-width="2"/>`;
+  }).join("");
+  const cw = (W - L - R) / Math.max(1, days.length - 1);
+  const hits = days.map((d, i) => `<rect class="hit" x="${x(i) - cw / 2}" y="${T}" width="${cw}" height="${H - T - B}" data-tip="${esc(`<b>${shortDay(d)}</b>` + series.map(s => `${s.name}: ${s.data[i].n}`).join("<br>"))}"/>`).join("");
+  const legend = series.length > 1 ? `<div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+  const total = series.reduce((a, s) => a + s.data.reduce((b, d) => b + d.n, 0), 0);
+  if (!total) return legend + `<div class="empty-chart">Nothing in the last 30 days yet.<br>This fills in as students hand in work and mentors grade it.</div>`;
+  return legend + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map(s => s.name).join(" and ") + " per day, last 30 days")}">${g}${paths}${hits}</svg>`;
+}
+
+// items: [{label, n, tip}]
+function columnChart(items, { height = 230, color = "var(--s1)", empty = "No data yet." } = {}) {
+  if (!items.some(i => i.n)) return `<div class="empty-chart">${esc(empty)}</div>`;
+  const W = 300, H = height, L = 26, R = 4, T = 16, B = 22;
+  const max = niceMax(Math.max(...items.map(i => i.n)));
+  const bw = (W - L - R) / items.length, gap = Math.min(14, bw * .3);
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let g = "";
+  for (let k = 0; k <= 2; k++) { const v = max * k / 2, yy = y(v); g += `<line class="${k ? "grid" : "axis"}" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(v)}</text>`; }
+  items.forEach((it, i) => {
+    const x0 = L + i * bw + gap / 2, w = bw - gap, top = y(it.n), h = Math.max(0, y(0) - top);
+    if (it.n) g += `<path d="M${x0},${y(0)} V${top + Math.min(4, h)} q0,-4 4,-4 h${w - 8} q4,0 4,4 V${y(0)} Z" fill="${color}"/>`;
+    if (it.n) g += `<text x="${x0 + w / 2}" y="${top - 5}" text-anchor="middle" style="fill:var(--text)">${it.n}</text>`;
+    g += `<text x="${x0 + w / 2}" y="${H - 6}" text-anchor="middle">${esc(it.label)}</text>`;
+    g += `<rect class="hit" x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" data-tip="${esc(it.tip || `<b>${it.label}</b>${it.n}`)}"/>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+
+// rows: [{label, value, max, text, tip, href}]
+function hbars(rows, empty) {
+  if (!rows.length) return `<div class="empty-chart">${esc(empty || "No data yet.")}</div>`;
+  return `<div class="hbars">${rows.map(r => `<div class="hb" data-tip="${esc(r.tip || "")}">
+    <span class="l">${r.href ? `<a href="${r.href}" style="text-decoration:none">${esc(r.label)}</a>` : esc(r.label)}</span>
+    <span class="t"><span style="width:${r.max ? Math.min(100, r.value / r.max * 100) : 0}%"></span></span>
+    <span class="v">${esc(r.text)}</span></div>`).join("")}</div>`;
+}
+
+function statusBar(graded, review, returned) {
+  const t = graded + review + returned;
+  if (!t) return `<div class="empty-chart" style="min-height:90px">No submissions yet.</div>`;
+  const parts = [["Graded", graded, "var(--s1)"], ["Waiting for review", review, "var(--s2)"], ["Changes requested", returned, "var(--s3)"]];
+  return `<div class="legend">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} · ${p[1]}</span>`).join("")}</div>
+    <div class="seg3">${parts.filter(p => p[1]).map(p => `<span style="width:${p[1] / t * 100}%;background:${p[2]}" data-tip="<b>${p[0]}</b>${p[1]} of ${t} (${Math.round(p[1] / t * 100)}%)"></span>`).join("")}</div>`;
+}
+
+function feed(items) {
+  if (!items.length) return `<div class="empty-chart" style="min-height:100px">Nothing has happened yet.</div>`;
+  return `<ul class="feed">${items.map(a => `<li><time title="${esc(fmtDate(a.at))}">${esc(ago(a.at))}</time>
+    <span><b>${esc(a.who)}</b> <em>${esc(a.role === "admin" ? "(admin)" : a.role === "mentor" ? "(mentor)" : "")}</em> ${esc(a.text)} ${a.detail ? `<em>${esc(a.detail)}</em>` : ""}</span></li>`).join("")}</ul>`;
+}
+
+/* ---------- login ---------- */
+function showLogin() {
+  topBar.hidden = true;
+  document.title = "VybeLab | Admin login";
+  app.replaceChildren(document.getElementById("tLogin").content.cloneNode(true));
+  const f = document.getElementById("loginForm"), err = document.getElementById("loginErr"), btn = document.getElementById("loginBtn");
+  const pw = document.getElementById("password"), show = document.getElementById("showPw");
+  show.addEventListener("click", () => { const h = pw.type === "password"; pw.type = h ? "text" : "password"; show.textContent = h ? "HIDE" : "SHOW"; });
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    err.hidden = true;
+    const username = document.getElementById("username").value.trim(), password = pw.value;
+    if (!username || !password) { err.textContent = "Enter the admin username and password."; err.hidden = false; return; }
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Logging in';
+    try {
+      await api("/api/login", { body: { username, password, role: "admin" }, isLogin: true });
+      me = (await api("/api/me", { isLogin: true })).user;
+      history.replaceState(null, "", "/admin#/overview");
+      route();
+    } catch (e2) {
+      err.textContent = e2.message; err.hidden = false;
+      btn.disabled = false; btn.innerHTML = "Log in " + ARROW;
+    }
+  });
+  document.getElementById("username").focus();
+}
+
+/* ---------- overview ---------- */
+async function showOverview() {
+  setTab("overview"); loading("Loading the overview");
+  let d;
+  try { d = await api("/api/admin/overview"); } catch (e) { return fail(e); }
+  const k = d.kpis;
+  const cohorts = d.cohorts, mentors = d.mentors.filter(m => m.active);
+  const maxGraded = Math.max(1, ...mentors.map(m => m.graded));
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Admin · ${esc(new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date()))}</p><h1 class="h1">Overview</h1></div>
+      <div class="btns" style="margin:0"><a class="btn" href="#/cohorts/new">+ New cohort</a><a class="btn main" href="#/insights">${DOWN} Download insights</a></div></div>
+    ${d.first_password ? `<div class="banner"><span>You're still using the first admin password. Change it before VybeLab goes online.</span><a class="btn" href="#/settings">Change password</a></div>` : ""}
+    <div class="kpis">
+      <div class="kpi"><b>${k.cohorts}</b><span>Cohorts</span></div>
+      <div class="kpi"><b>${k.students}</b><span>Active students</span><small>${k.active_7d} logged in this week</small></div>
+      <div class="kpi"><b>${k.mentors}</b><span>Mentors</span></div>
+      <div class="kpi"><b>${k.assignments}</b><span>Assignments</span><small>${k.scheduled ? k.scheduled + " scheduled" : "all open"}</small></div>
+      <div class="kpi"><b>${k.submissions}</b><span>Submissions</span><small>${k.graded} graded</small></div>
+      <div class="kpi ${k.to_review ? "hot" : ""}"><b>${k.to_review}</b><span>Waiting for review</span></div>
+      <div class="kpi"><b>${pc(k.average)}</b><span>Average score</span></div>
+      <div class="kpi ${k.locked ? "hot" : ""}"><b>${k.locked}</b><span>Locked days</span><small>${plural(k.leaves, "page leave")} · ${plural(k.pastes, "paste attempt")}</small></div>
+    </div>
+    <div class="cards">
+      <section class="box c8"><h3>Submissions and grading <span class="r">last 30 days</span></h3>
+        ${lineChart([{ name: "Handed in", color: "var(--s2)", data: d.daily.submitted }, { name: "Graded", color: "var(--s1)", data: d.daily.graded }])}</section>
+      <section class="box c4"><h3>Grades given</h3>${columnChart(d.grades.map(g => ({ label: g.grade, n: g.n, tip: `<b>Grade ${g.grade}</b>${plural(g.n, "submission")}` })), { empty: "No grades yet." })}</section>
+      <section class="box c6"><h3>Cohort progress <span class="r">share of open work handed in</span> </h3>
+        ${hbars(cohorts.map(c => ({ label: c.name, value: c.completion || 0, max: 100, text: pc(c.completion), href: "#/cohorts/" + c.id,
+            tip: `<b>${esc(c.name)}</b>${plural(c.students, "student")} · ${c.assigned} open<br>${c.submitted} handed in · ${c.graded} graded<br>Average ${pc(c.average)}` })), "No cohorts yet. Create one to get started.")}</section>
+      <section class="box c6"><h3>Mentor grading <span class="r">submissions graded</span></h3>
+        ${hbars(mentors.map(m => ({ label: m.name, value: m.graded, max: maxGraded, text: String(m.graded), href: "#/mentors/" + m.id,
+            tip: `<b>${esc(m.name)}</b>${m.graded} graded · ${m.returned} sent back<br>${m.days_created} days uploaded<br>Avg time to grade: ${hrs(m.avg_hours)}` })), "No mentors yet.")}</section>
+      <section class="box c12"><h3>Where submissions stand</h3>${statusBar(k.graded, k.to_review, k.returned)}</section>
+      <section class="box c4"><h3>Top students <span class="r"><a href="#/students">All</a></span></h3>
+        ${d.top.length ? `<ul class="mini">${d.top.map((s, i) => `<li><span>${i + 1}. ${esc(s.name)} <span class="pct">${esc(s.cohort || "")}</span></span><b>${pc(s.average)}</b></li>`).join("")}</ul>` : `<div class="empty-chart" style="min-height:100px">No graded work yet.</div>`}</section>
+      <section class="box c4"><h3>Needs attention</h3>
+        ${d.attention.length ? `<ul class="mini">${d.attention.map(s => `<li><span>${esc(s.name)} <span class="pct">${esc(s.cohort || "")}</span></span><span class="${s.locked ? "w" : "pct"}">${s.locked ? plural(s.locked, "locked day") : pc(s.completion) + " done"}</span></li>`).join("")}</ul>` : `<div class="empty-chart" style="min-height:100px">Everyone is on track.</div>`}</section>
+      <section class="box c4"><h3>Recent activity <span class="r"><a href="#/insights">Full log</a></span></h3>${feed(d.activity.slice(0, 8))}</section>
+    </div></div>`;
+}
+
+/* ---------- cohorts ---------- */
+async function showCohorts() {
+  setTab("cohorts"); loading("Loading cohorts");
+  let d;
+  try { d = await api("/api/admin/cohorts"); } catch (e) { return fail(e); }
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Admin</p><h1 class="h1">Cohorts</h1><p class="lead">Each cohort is a class. Open one to upload its students from a CSV, add or remove students, rename it or delete it.</p></div>
+    <button class="btn main" id="newC">+ New cohort</button></div>
+    <div class="coh-list">${d.cohorts.map(c => `<a class="coh" href="#/cohorts/${c.id}">
+      <div class="t"><h2>${esc(c.name)}</h2><code>${esc(c.code)}</code></div>
+      <div class="nums"><div><b>${c.students}</b><span>Students</span></div><div><b>${c.assigned}</b><span>Open days</span></div><div><b>${pc(c.average)}</b><span>Average</span></div></div>
+      <div class="bar" data-tip="<b>${esc(c.name)}</b>${c.submitted} of ${c.assigned * c.students} handed in"><span class="g" style="width:${c.completion || 0}%"></span></div>
+      <p>${pc(c.completion)} of open work handed in · ${c.to_review} waiting for review${c.locked ? ` · <span class="w">${c.locked} locked</span>` : ""}</p></a>`).join("")}
+      <button class="coh new" id="newC2" type="button"><span><b>+</b>New cohort</span></button></div></div>`;
+  document.getElementById("newC").addEventListener("click", newCohort);
+  document.getElementById("newC2").addEventListener("click", newCohort);
+}
+
+function newCohort() {
+  dialog({
+    title: "New cohort", ok: "Create cohort",
+    body: `<p>Give it a name, like Cohort 4. You can rename it later.</p>
+      <label class="field"><span>Name</span><input class="input" name="name" maxlength="40" required placeholder="Cohort 4"></label>
+      <label class="field"><span>Short code (optional)</span><input class="input" name="code" maxlength="8" placeholder="Made from the name, e.g. C4"></label>
+      <p class="small" style="margin-top:10px">The code starts each new username VybeLab makes up, like C4-001.</p>`,
+    onOk: async f => {
+      const c = await api("/api/admin/cohorts", { body: { name: f.name.value, code: f.code.value } });
+      toast(c.name + " created.");
+      location.hash = "#/cohorts/" + c.id;
+    },
+  });
+}
+
+let lastImport = null;
+
+async function showCohort(id) {
+  setTab("cohorts"); loading("Loading the cohort");
+  let d;
+  try { d = await api("/api/admin/cohorts/" + id); } catch (e) { return fail(e); }
+  const c = d.cohort;
+  document.title = "VybeLab | " + c.name;
+  app.innerHTML = `<div class="page">
+    <a class="crumb" href="#/cohorts">&larr; All cohorts</a>
+    <div class="head-row" style="margin-top:14px"><div><p class="kicker">/ Cohort · ${esc(c.code)} · created ${esc(fmtDay(c.created_at))}</p><h1 class="h1">${esc(c.name)}</h1></div>
+      <div class="btns" style="margin:0"><button class="btn" id="ren">Rename</button><a class="btn" href="/api/admin/export/students.csv?cohort=${encodeURIComponent(c.name)}">${DOWN} Students CSV</a></div></div>
+    <div class="kpis">
+      <div class="kpi"><b>${c.students}</b><span>Active students</span>${c.inactive ? `<small>${c.inactive} deactivated</small>` : ""}</div>
+      <div class="kpi"><b>${c.assigned}</b><span>Open assignments</span><small>${c.own_assignments} only for this cohort</small></div>
+      <div class="kpi"><b>${pc(c.completion)}</b><span>Handed in</span></div>
+      <div class="kpi"><b>${pc(c.average)}</b><span>Average score</span></div>
+      <div class="kpi ${c.to_review ? "hot" : ""}"><b>${c.to_review}</b><span>Waiting for review</span></div>
+      <div class="kpi ${c.locked ? "hot" : ""}"><b>${c.locked}</b><span>Locked days</span></div>
+    </div>
+    <div class="cards">
+      <section class="box c7"><h3>Upload students from a CSV</h3>
+        <label class="drop" id="drop" tabindex="0"><b>Drop a .csv file here</b><p>or click to choose · Excel and Google Sheets can save as CSV</p><input type="file" id="csvIn" accept=".csv,text/csv" hidden></label>
+        <p class="small" style="margin-top:12px">Columns: <b>name, email, username, password</b>. A header row is optional. Leave username or password empty and VybeLab makes one up. Email is optional.</p>
+        <pre class="sample">name,email,username,password
+Priya Shah,priya@example.com,priya.shah,Welcome@123
+Arjun Rao,,arjun.rao,</pre>
+        <p class="small" style="margin-top:8px"><a href="#" id="tmpl">Download a blank template</a></p>
+        <div id="imp"></div></section>
+      <section class="box c5"><h3>Add one student</h3>
+        <form id="addF" novalidate>
+          <label class="field"><span>Name</span><input class="input" name="name" required></label>
+          <label class="field"><span>Email (optional)</span><input class="input" name="email" type="email"></label>
+          <div class="formgrid"><label class="field"><span>Username</span><input class="input" name="username" placeholder="Made up if empty" spellcheck="false" autocapitalize="off"></label>
+          <label class="field"><span>Password</span><input class="input" name="password" placeholder="Made up if empty" spellcheck="false" autocapitalize="off"></label></div>
+          <p class="err" id="addErr" role="alert" hidden></p>
+          <button class="btn main" style="margin-top:18px;width:100%">Add student</button>
+        </form><div id="added"></div></section>
+      <section class="box c12"><h3>Students <span class="r">${d.students.length} in total</span></h3><div id="stuT"></div></section>
+      <section class="box c12"><h3>Assignments this cohort sees</h3>${assignTable(d.assignments, true)}</section>
+      <section class="box c12 danger-zone"><h3>Delete cohort</h3>
+        <p class="small" style="font-size:13px">This removes the cohort, its ${plural(c.students + c.inactive, "student")} with all their work, and the ${plural(c.own_assignments, "assignment")} made only for it. VybeLab saves a backup copy first.</p>
+        <div class="btns"><button class="btn bad" id="del">Delete ${esc(c.name)}</button></div></section>
+    </div></div>`;
+  studentTable(document.getElementById("stuT"), d.students, d.cohorts, () => showCohort(id), false);
+
+  document.getElementById("ren").addEventListener("click", () => dialog({
+    title: "Rename cohort", ok: "Rename",
+    body: `<label class="field"><span>New name</span><input class="input" name="name" maxlength="40" value="${esc(c.name)}" required></label><p class="small" style="margin-top:10px">Students keep their usernames and passwords.</p>`,
+    onOk: async f => { await api(`/api/admin/cohorts/${id}/rename`, { body: { name: f.name.value } }); toast("Renamed."); showCohort(id); },
+  }));
+  document.getElementById("del").addEventListener("click", () => dialog({
+    title: "Delete " + c.name + "?", ok: "Delete for good", tone: "bad",
+    body: `<p>Everything in this cohort goes: students, their submissions and grades, and its own assignments. Type <b>${esc(c.name)}</b> to confirm.</p>
+      <label class="field"><span>Cohort name</span><input class="input" name="confirm" autocomplete="off" required></label>`,
+    onOk: async f => {
+      const r = await api(`/api/admin/cohorts/${id}/delete`, { body: { confirm: f.confirm.value } });
+      toast(`Deleted. ${plural(r.students, "student")} removed. Backup saved.`);
+      location.hash = "#/cohorts";
+    },
+  }));
+
+  const addF = document.getElementById("addF");
+  addF.addEventListener("submit", async e => {
+    e.preventDefault();
+    const err = document.getElementById("addErr"); err.hidden = true;
+    try {
+      const r = await api(`/api/admin/cohorts/${id}/students`, { body: { name: addF.name.value, email: addF.email.value, username: addF.username.value, password: addF.password.value } });
+      toast(r.name + " added.");
+      await showCohort(id);
+      document.getElementById("added").innerHTML = credCard([r]);
+    } catch (e2) { err.textContent = e2.message; err.hidden = false; }
+  });
+
+  document.getElementById("tmpl").addEventListener("click", e => { e.preventDefault(); downloadText("vybelab-students-template.csv", "name,email,username,password\n"); });
+  const drop = document.getElementById("drop"), input = document.getElementById("csvIn");
+  const take = file => {
+    if (!file) return;
+    if (!/\.(csv|txt)$/i.test(file.name)) return toast("Choose a .csv file. In Excel or Google Sheets use File → Save as / Download → CSV.");
+    const r = new FileReader();
+    r.onload = () => previewImport(id, c, file.name, String(r.result));
+    r.readAsText(file);
+  };
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+  input.addEventListener("change", () => take(input.files[0]));
+  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => take(e.dataTransfer.files[0]));
+  if (lastImport && lastImport.cohortId === id) { document.getElementById("imp").innerHTML = importResult(lastImport.r); wireImportResult(); }
+}
+
+function parseCsvRows(text) {   // only for the preview; the server reads the file again
+  const rows = []; let row = [], cell = "", q = false;
+  text = text.replace(/^\ufeff/, "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim()));
+}
+
+function previewImport(id, c, fname, text) {
+  const rows = parseCsvRows(text);
+  const box = document.getElementById("imp");
+  if (!rows.length) { box.innerHTML = `<p class="err">That file is empty.</p>`; return; }
+  const hasHead = /name/i.test(rows[0].join(","));
+  const body = hasHead ? rows.slice(1) : rows;
+  box.innerHTML = `<div class="result"><p class="small" style="font-size:13px"><b>${esc(fname)}</b> · ${plural(body.length, "student")} found${hasHead ? " (header row skipped)" : ""}. Check the first rows, then import into <b>${esc(c.name)}</b>.</p>
+    <div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr>${(hasHead ? rows[0] : ["name", "email", "username", "password"]).slice(0, 4).map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+    <tbody>${body.slice(0, 6).map(r => `<tr>${[0, 1, 2, 3].map(i => `<td>${i === 3 && r[i] ? "•".repeat(Math.min(10, r[i].length)) : esc(r[i] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    ${body.length > 6 ? `<p class="small" style="margin-top:6px">…and ${body.length - 6} more.</p>` : ""}
+    <div class="btns"><button class="btn main" id="doImp">Import ${plural(body.length, "student")}</button><button class="btn" id="noImp">Cancel</button></div></div>`;
+  document.getElementById("noImp").addEventListener("click", () => { box.innerHTML = ""; document.getElementById("csvIn").value = ""; });
+  document.getElementById("doImp").addEventListener("click", async e => {
+    e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Creating accounts';
+    try {
+      const r = await api(`/api/admin/cohorts/${id}/import`, { body: { csv: text } });
+      lastImport = { cohortId: id, r };
+      toast(`${plural(r.created.length, "account")} created${r.problems.length ? `, ${r.problems.length} skipped` : ""}.`);
+      await showCohort(id);
+      document.getElementById("imp").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e2) { e.target.disabled = false; e.target.textContent = "Try again"; toast(e2.message); }
+  });
+}
+
+function importResult(r) {
+  return `<div class="result">
+    <div class="notice" style="margin-bottom:12px"><b>${plural(r.created.length, "account")} created in ${esc(r.cohort)}.</b>${r.problems.length ? ` ${plural(r.problems.length, "row")} skipped, listed below.` : ""}
+      Download the logins now: made-up passwords are only shown here.</div>
+    ${r.created.length ? `<div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr><th>Line</th><th>Name</th><th>Username</th><th>Password</th></tr></thead>
+      <tbody>${r.created.map(s => `<tr><td>${s.line}</td><td>${esc(s.name)}</td><td>${esc(s.username)}</td><td class="pwcell">${s.made_password ? esc(s.password) : '<span class="pct">as in your file</span>'}</td></tr>`).join("")}</tbody></table></div>
+      <div class="btns"><button class="btn main" id="dlLogins">${DOWN} Download logins CSV</button><button class="btn" id="clrImp">Done</button></div>` : ""}
+    ${r.problems.length ? `<h3 style="margin-top:18px">Skipped rows</h3><ul class="mini">${r.problems.map(p => `<li><span>Line ${p.line}${p.name ? " · " + esc(p.name) : ""}</span><span class="w">${esc(p.error)}</span></li>`).join("")}</ul>` : ""}</div>`;
+}
+function wireImportResult() {
+  document.getElementById("dlLogins")?.addEventListener("click", () => {
+    const r = lastImport.r;
+    downloadText(`vybelab-logins-${r.cohort.replace(/[^A-Za-z0-9]+/g, "-").toLowerCase()}.csv`,
+      "name,email,username,password,cohort\n" + r.created.map(s => [s.name, s.email || "", s.username, s.password, r.cohort].map(csvCell).join(",")).join("\n") + "\n");
+  });
+  document.getElementById("clrImp")?.addEventListener("click", () => { lastImport = null; document.getElementById("imp").innerHTML = ""; });
+}
+
+function credCard(list) {
+  return `<div class="idcard" role="status">${list.map(s => `<p class="kicker" style="margin:0">${esc(s.name)}${s.cohort ? " · " + esc(s.cohort) : ""}</p>
+    <div class="id"><span class="small">Username</span> <code>${esc(s.username)}</code></div>
+    <div class="id"><span class="small">Password</span> <code>${esc(s.password)}</code></div>`).join("")}
+    <p>Give these to the student. The password isn't shown again; you can always set a new one.</p></div>`;
+}
+
+const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+function downloadText(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- students ---------- */
+function studentTable(el, list, cohorts, reload, showCohortCol) {
+  if (!list.length) { el.innerHTML = `<div class="empty">No students here yet. Upload a CSV or add one.</div>`; return; }
+  el.innerHTML = `<div class="tbl-wrap" style="margin-top:0"><table class="tbl"><thead><tr>
+    <th>Student</th>${showCohortCol ? "<th>Cohort</th>" : ""}<th class="num">Handed in</th><th class="num">Average</th><th class="num">Integrity</th><th>Last login</th><th class="num">Actions</th></tr></thead>
+    <tbody>${list.map(s => `<tr class="${s.active ? "" : "off"}" data-id="${s.id}">
+      <td class="nm"><b>${esc(s.name)}</b><span>${esc(s.username || "")}${s.email ? " · " + esc(s.email) : ""}${s.active ? "" : " · deactivated"}</span></td>
+      ${showCohortCol ? `<td>${esc(s.cohort || "—")}</td>` : ""}
+      <td class="num" data-tip="${esc(`<b>${s.name}</b>${s.submitted} of ${s.assigned} handed in<br>${s.graded} graded · ${s.to_review} waiting · ${s.returned} sent back`)}">${s.submitted}/${s.assigned}</td>
+      <td class="num">${s.average == null ? "—" : `<span class="gl">${esc(s.grade)}</span> ${s.average}%`}</td>
+      <td class="num ${s.locked ? "w" : ""}" data-tip="${esc(`${s.leaves} page leaves · ${s.pastes} paste tries · ${s.locked} locked days`)}">${s.locked ? plural(s.locked, "lock") : s.leaves + " / " + s.pastes}</td>
+      <td>${esc(ago(s.last_login_at))}</td>
+      <td><div class="acts"><button class="btn" data-a="password">Password</button><button class="btn" data-a="move">Move</button>
+        <button class="btn" data-a="active">${s.active ? "Deactivate" : "Reactivate"}</button><button class="btn bad" data-a="delete">Remove</button></div></td></tr>`).join("")}</tbody></table></div>`;
+  el.querySelectorAll("[data-a]").forEach(b => b.addEventListener("click", () => {
+    const s = list.find(x => x.id === +b.closest("tr").dataset.id), a = b.dataset.a, url = `/api/admin/students/${s.id}/`;
+    if (a === "password") dialog({
+      title: "New password for " + s.name, ok: "Set password",
+      body: `<p>Their old password stops working and they're logged out.</p><label class="field"><span>New password</span><input class="input" name="pw" placeholder="Leave empty to make one up" spellcheck="false" autocapitalize="off"></label>`,
+      onOk: async f => { const r = await api(url + "password", { body: { password: f.pw.value } }); dialog({ title: "New login for " + s.name, body: credCard([{ ...r, cohort: s.cohort }]), cancel: "", ok: "Done" }); },
+    });
+    if (a === "move") dialog({
+      title: "Move " + s.name, ok: "Move",
+      body: `<label class="field"><span>To cohort</span><select class="input" name="c">${cohorts.map(c => `<option ${c === s.cohort ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label><p class="small" style="margin-top:10px">Their work and login stay the same.</p>`,
+      onOk: async f => { await api(url + "move", { body: { cohort: f.c.value } }); toast(s.name + " moved to " + f.c.value + "."); reload(); },
+    });
+    if (a === "active") (async () => { try { await api(url + "active", { body: { active: !s.active } }); toast(s.name + (s.active ? " deactivated. They can't log in." : " can log in again.")); reload(); } catch (e) { toast(e.message); } })();
+    if (a === "delete") dialog({
+      title: "Remove " + s.name + "?", ok: "Remove for good", tone: "bad",
+      body: `<p>This deletes the account and everything they handed in. To keep their work, deactivate them instead. Type their username <b>${esc(s.username)}</b> to confirm.</p><label class="field"><span>Username</span><input class="input" name="c" autocomplete="off"></label>`,
+      onOk: async f => { await api(url + "delete", { body: { confirm: f.c.value } }); toast(s.name + " removed."); reload(); },
+    });
+  }));
+}
+
+async function showStudents() {
+  setTab("students"); loading("Loading students");
+  let d;
+  try { d = await api("/api/admin/students"); } catch (e) { return fail(e); }
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Admin</p><h1 class="h1">Students</h1><p class="lead">Everyone in every cohort. To add students, open their cohort.</p></div>
+      <a class="btn" href="/api/admin/export/students.csv" id="stuDl">${DOWN} Download CSV</a></div>
+    <div class="filters">
+      <select class="input" id="fC"><option value="">All cohorts</option>${d.cohorts.map(c => `<option ${c === stuFilt.cohort ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      <div class="seg" role="group" aria-label="Show">${[["active", "Active"], ["off", "Deactivated"], ["all", "All"]].map(([v, l]) => `<button type="button" data-s="${v}" aria-pressed="${stuFilt.show === v}">${l}</button>`).join("")}</div>
+      <input class="input search" id="fQ" type="search" placeholder="Search name, username or email" value="${esc(stuFilt.q)}">
+    </div><div id="stuT" style="margin-top:16px"></div></div>`;
+  const draw = () => {
+    const q = stuFilt.q.toLowerCase();
+    const list = d.students.filter(s => (!stuFilt.cohort || s.cohort === stuFilt.cohort)
+      && (stuFilt.show === "all" || (stuFilt.show === "active") === s.active)
+      && (!q || [s.name, s.username, s.email].some(v => (v || "").toLowerCase().includes(q))));
+    document.getElementById("stuDl").href = "/api/admin/export/students.csv" + (stuFilt.cohort ? "?cohort=" + encodeURIComponent(stuFilt.cohort) : "");
+    studentTable(document.getElementById("stuT"), list, d.cohorts, showStudents, true);
+  };
+  document.getElementById("fC").addEventListener("change", e => { stuFilt.cohort = e.target.value; draw(); });
+  document.getElementById("fQ").addEventListener("input", e => { stuFilt.q = e.target.value; draw(); });
+  document.querySelectorAll("[data-s]").forEach(b => b.addEventListener("click", () => {
+    stuFilt.show = b.dataset.s; document.querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw();
+  }));
+  draw();
+}
+
+/* ---------- mentors ---------- */
+async function showMentors() {
+  setTab("mentors"); loading("Loading mentors");
+  let d;
+  try { d = await api("/api/admin/mentors"); } catch (e) { return fail(e); }
+  const act = d.mentors.filter(m => m.active);
+  const sum = k => act.reduce((a, m) => a + (m[k] || 0), 0);
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Admin</p><h1 class="h1">Mentors</h1><p class="lead">What every mentor has uploaded and graded, and how fast.</p></div>
+      <div class="btns" style="margin:0"><a class="btn" href="/api/admin/export/mentors.csv">${DOWN} Download CSV</a><button class="btn main" id="addM">+ Add mentor</button></div></div>
+    <div class="kpis">
+      <div class="kpi"><b>${act.length}</b><span>Active mentors</span></div>
+      <div class="kpi"><b>${sum("days_created")}</b><span>Days uploaded</span></div>
+      <div class="kpi"><b>${sum("graded")}</b><span>Graded</span></div>
+      <div class="kpi"><b>${sum("returned")}</b><span>Sent back</span></div>
+      <div class="kpi"><b>${sum("graded_7d")}</b><span>Graded this week</span></div>
+    </div>
+    <div class="tbl-wrap" style="margin-top:18px"><table class="tbl"><thead><tr><th>Mentor</th><th class="num">Days uploaded</th><th class="num">Graded</th><th class="num">Sent back</th><th class="num">This week</th><th class="num">Avg to grade</th><th class="num">Unlocks</th><th>Last login</th><th class="num">Actions</th></tr></thead>
+    <tbody>${d.mentors.map(m => `<tr class="link ${m.active ? "" : "off"}" data-id="${m.id}">
+      <td class="nm"><b>${esc(m.name)}</b><span>${esc(m.email || "")}${m.active ? "" : " · deactivated"}</span></td>
+      <td class="num">${m.days_created}</td><td class="num">${m.graded}</td><td class="num">${m.returned}</td><td class="num">${m.graded_7d}</td>
+      <td class="num">${hrs(m.avg_hours)}</td><td class="num">${m.unlocks}</td><td>${esc(ago(m.last_login_at))}</td>
+      <td><div class="acts"><button class="btn" data-a="password">New login ID</button><button class="btn" data-a="active">${m.active ? "Deactivate" : "Reactivate"}</button></div></td></tr>`).join("")}</tbody></table></div>
+    ${d.mentors.length ? "" : `<div class="empty">No mentors yet.</div>`}</div>`;
+  document.querySelectorAll("tr.link").forEach(tr => tr.addEventListener("click", e => { if (!e.target.closest("button")) location.hash = "#/mentors/" + tr.dataset.id; }));
+  document.querySelectorAll("[data-a]").forEach(b => b.addEventListener("click", async () => {
+    const m = d.mentors.find(x => x.id === +b.closest("tr").dataset.id);
+    if (b.dataset.a === "password") dialog({
+      title: "New login ID for " + m.name + "?", ok: "Make new login ID",
+      body: `<p>Their current login ID stops working and they're logged out.</p>`,
+      onOk: async () => { const r = await api(`/api/admin/mentors/${m.id}/password`, { body: {} }); dialog({ title: "New login for " + m.name, cancel: "", ok: "Done", body: mentorCard(r) }); },
+    });
+    else { try { await api(`/api/admin/mentors/${m.id}/active`, { body: { active: !m.active } }); toast(m.name + (m.active ? " deactivated." : " reactivated.")); showMentors(); } catch (e) { toast(e.message); } }
+  }));
+  document.getElementById("addM").addEventListener("click", () => dialog({
+    title: "Add a mentor", ok: "Add mentor",
+    body: `<p>Mentors log in at /mentor with their email and a login ID that VybeLab makes.</p>
+      <label class="field"><span>Name</span><input class="input" name="name" required></label>
+      <label class="field"><span>Email</span><input class="input" name="email" type="email" required></label>`,
+    onOk: async f => { const r = await api("/api/admin/mentors", { body: { name: f.name.value, email: f.email.value } }); showMentors(); dialog({ title: "Mentor added", cancel: "", ok: "Done", body: mentorCard(r) }); },
+  }));
+}
+const mentorCard = r => `<div class="idcard"><p class="kicker" style="margin:0">${esc(r.name)}</p><div class="id"><span class="small">Email</span> <code style="font-size:15px">${esc(r.email)}</code></div><div class="id"><span class="small">Login ID</span> <code>${esc(r.password)}</code></div><p>Give these to the mentor. The login ID isn't shown again.</p></div>`;
+
+async function showMentor(id) {
+  setTab("mentors"); loading("Loading the mentor");
+  let d;
+  try { d = await api("/api/admin/mentors/" + id); } catch (e) { return fail(e); }
+  const m = d.mentor;
+  const maxN = Math.max(1, ...d.per_assignment.map(a => a.n));
+  app.innerHTML = `<div class="page">
+    <a class="crumb" href="#/mentors">&larr; All mentors</a>
+    <div class="head-row" style="margin-top:14px"><div><p class="kicker">/ Mentor · added ${esc(fmtDay(m.created_at))} · last login ${esc(ago(m.last_login_at))}</p><h1 class="h1">${esc(m.name)}</h1><p class="lead">${esc(m.email || "")}${m.active ? "" : " · deactivated"}</p></div></div>
+    <div class="kpis">
+      <div class="kpi"><b>${m.days_created}</b><span>Days uploaded</span><small>${m.days_updated} edits</small></div>
+      <div class="kpi"><b>${m.graded}</b><span>Graded</span><small>${m.graded_7d} this week</small></div>
+      <div class="kpi"><b>${m.returned}</b><span>Sent back</span></div>
+      <div class="kpi"><b>${hrs(m.avg_hours)}</b><span>Avg time to grade</span><small>from hand-in to grade</small></div>
+      <div class="kpi"><b>${m.unlocks}</b><span>Days unlocked</span></div>
+      <div class="kpi"><b>${m.logins}</b><span>Logins</span></div>
+    </div>
+    <div class="cards">
+      <section class="box c7"><h3>Graded per day <span class="r">last 30 days</span></h3>${lineChart([{ name: "Graded", color: "var(--s1)", data: d.daily }])}</section>
+      <section class="box c5"><h3>Graded per assignment</h3>${hbars(d.per_assignment.map(a => ({ label: "Day " + a.day + " · " + a.title, value: a.n, max: maxN, text: String(a.n), tip: `<b>Day ${a.day}: ${esc(a.title)}</b>${a.n} reviewed · average ${a.avg == null ? "—" : Math.round(a.avg) + "%"}` })), "Hasn't graded anything yet.")}</section>
+      <section class="box c6"><h3>Days uploaded</h3>${d.created.length ? `<ul class="mini">${d.created.map(a => `<li><span>Day ${a.day} · ${esc(a.title)} <span class="pct">${esc(a.cohort || "all cohorts")}</span></span><span class="pct">${esc(fmtDay(a.created_at))}</span></li>`).join("")}</ul>` : `<div class="empty-chart" style="min-height:100px">No days uploaded yet.</div>`}</section>
+      <section class="box c6"><h3>Activity</h3>${feed(d.activity.slice(0, 30))}</section>
+    </div></div>`;
+}
+
+/* ---------- assignments ---------- */
+function assignTable(list, compact) {
+  if (!list.length) return `<div class="empty">No assignments yet. Mentors add them in the mentor dashboard.</div>`;
+  const state = a => a.state === "open" ? '<span class="tag">Open</span>' : a.state === "scheduled" ? `<span class="tag warn" data-tip="Opens ${esc(fmtDate(a.publish_at))}">Scheduled</span>` : '<span class="tag">Draft</span>';
+  return `<div class="tbl-wrap" style="margin-top:0"><table class="tbl"><thead><tr><th>Day</th><th>Title</th>${compact ? "" : "<th>Cohort</th>"}<th>Status</th><th class="num">Handed in</th><th class="num">Graded</th><th class="num">Waiting</th><th class="num">Average</th>${compact ? "" : "<th>Uploaded by</th>"}<th>Due</th></tr></thead>
+    <tbody>${list.map(a => `<tr><td><b>${a.day}</b></td><td>${esc(a.title)}<div class="small">${a.questions} questions · ${a.total} marks${a.bonus ? ` +${a.bonus} bonus` : ""}${a.strict ? " · strict" : ""}</div></td>
+      ${compact ? "" : `<td>${esc(a.cohort || "All cohorts")}</td>`}<td>${state(a)}</td>
+      <td class="num">${a.submitted}${a.students ? "/" + a.students : ""}</td><td class="num">${a.graded}</td><td class="num ${a.to_review ? "gl" : ""}">${a.to_review}</td><td class="num">${pc(a.average)}</td>
+      ${compact ? "" : `<td>${esc(a.created_by || "—")}<div class="small">${esc(fmtDay(a.created_at))}</div></td>`}<td>${esc(fmtDate(a.due_at))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+async function showAssignments() {
+  setTab("assignments"); loading("Loading assignments");
+  let d;
+  try { d = await api("/api/admin/assignments"); } catch (e) { return fail(e); }
+  let cf = "";
+  app.innerHTML = `<div class="page">
+    <div class="head-row"><div><p class="kicker">/ Admin</p><h1 class="h1">Assignments</h1><p class="lead">Every day's worksheet, who uploaded it and how each one is going. To add or change one, open the mentor tools.</p></div>
+      <div class="btns" style="margin:0"><a class="btn" href="/api/admin/export/assignments.csv">${DOWN} Download CSV</a><a class="btn main" href="/mentor#/assignments" target="_blank" rel="noopener">Open mentor tools ${ARROW}</a></div></div>
+    <div class="filters"><select class="input" id="fC"><option value="">All cohorts</option>${d.cohorts.map(c => `<option>${esc(c)}</option>`).join("")}</select></div>
+    <div id="aT" style="margin-top:16px"></div></div>`;
+  const draw = () => document.getElementById("aT").innerHTML = assignTable(d.assignments.filter(a => !cf || a.cohort == null || a.cohort === cf), false);
+  document.getElementById("fC").addEventListener("change", e => { cf = e.target.value; draw(); });
+  draw();
+}
+
+/* ---------- insights ---------- */
+async function showInsights() {
+  setTab("insights"); loading("Loading insights");
+  let d, coh;
+  try { [d, coh] = await Promise.all([api("/api/admin/activity"), api("/api/admin/cohorts")]); } catch (e) { return fail(e); }
+  const links = [["students", "Students", "Every student: progress, average, grade, integrity, last login"],
+    ["cohorts", "Cohorts", "Each cohort's size, completion, average and locked days"],
+    ["mentors", "Mentors", "Days uploaded, graded, sent back, time to grade, logins"],
+    ["assignments", "Assignments", "Each day: status, hand-ins, grading, average, who uploaded it"],
+    ["activity", "Activity log", "Everything admins and mentors did, with times"]];
+  app.innerHTML = `<div class="page">
+    <p class="kicker">/ Admin</p><h1 class="h1">Insights</h1><p class="lead">Download any report as a CSV that opens in Excel or Google Sheets.</p>
+    <div class="filters"><span class="small">Cohort</span><select class="input" id="fC"><option value="">All cohorts</option>${coh.cohorts.map(c => `<option>${esc(c.name)}</option>`).join("")}</select></div>
+    <section class="box" style="margin-top:16px"><h3>Downloads</h3><div class="dl" id="dl"></div></section>
+    <section class="box" style="margin-top:14px"><h3>Activity log <span class="r">latest ${d.activity.length}</span></h3>${feed(d.activity)}</section></div>`;
+  const draw = c => document.getElementById("dl").innerHTML = links.map(([k, t, s]) => {
+    const scoped = c && ["students", "assignments"].includes(k);
+    return `<a href="/api/admin/export/${k}.csv${scoped ? "?cohort=" + encodeURIComponent(c) : ""}">${DOWN} <b style="display:inline">${t}</b><span style="display:block;margin-top:6px">${s}${scoped ? ` · ${esc(c)} only` : ""}</span></a>`;
+  }).join("");
+  document.getElementById("fC").addEventListener("change", e => draw(e.target.value));
+  draw("");
+}
+
+/* ---------- settings ---------- */
+function showSettings() {
+  setTab("");
+  app.innerHTML = `<div class="page" style="max-width:640px">
+    <p class="kicker">/ Admin</p><h1 class="h1">Settings</h1>
+    <form class="box" id="pwF" style="margin-top:26px" novalidate><h3>Change the admin password</h3>
+      <label class="field"><span>Current password</span><input class="input" type="password" name="cur" autocomplete="current-password" required></label>
+      <label class="field"><span>New password (8 characters or more)</span><input class="input" type="password" name="nw" autocomplete="new-password" required minlength="8"></label>
+      <label class="field"><span>New password again</span><input class="input" type="password" name="nw2" autocomplete="new-password" required></label>
+      <p class="err" id="pwErr" role="alert" hidden></p>
+      <button class="btn main" style="margin-top:18px">Change password</button></form></div>`;
+  const f = document.getElementById("pwF"), err = document.getElementById("pwErr");
+  f.addEventListener("submit", async e => {
+    e.preventDefault(); err.hidden = true;
+    if (f.nw.value !== f.nw2.value) { err.textContent = "The two new passwords don't match."; err.hidden = false; return; }
+    try { await api("/api/admin/password", { body: { current: f.cur.value, new: f.nw.value } }); f.reset(); toast("Password changed."); }
+    catch (e2) { err.textContent = e2.message; err.hidden = false; }
+  });
+}
+
+/* ---------- routing ---------- */
+async function route() {
+  tip.classList.remove("on");
+  if (!me) {
+    try { me = (await api("/api/me", { isLogin: true })).user; } catch (e) { me = null; }
+  }
+  if (!me || me.role !== "admin") { me = null; return showLogin(); }
+  topBar.hidden = false;
+  document.getElementById("whoName").textContent = me.name;
+  document.title = "VybeLab | Admin";
+  const h = location.hash.replace(/^#\/?/, "").split("/");
+  window.scrollTo(0, 0);
+  if (h[0] === "cohorts" && h[1] === "new") { await showCohorts(); return newCohort(); }
+  if (h[0] === "cohorts" && h[1]) return showCohort(+h[1]);
+  if (h[0] === "cohorts") return showCohorts();
+  if (h[0] === "students") return showStudents();
+  if (h[0] === "mentors" && h[1]) return showMentor(+h[1]);
+  if (h[0] === "mentors") return showMentors();
+  if (h[0] === "assignments") return showAssignments();
+  if (h[0] === "insights") return showInsights();
+  if (h[0] === "settings") return showSettings();
+  return showOverview();
+}
+window.addEventListener("hashchange", route);
+document.getElementById("logout").addEventListener("click", async () => {
+  try { await api("/api/logout", { body: {} }); } catch (e) {}
+  me = null; history.replaceState(null, "", "/admin"); route();
+});
+route();
+}
+</script>
+</body>
+</html>
