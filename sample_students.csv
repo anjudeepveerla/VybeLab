@@ -1,3 +1,3 @@
-name,email,batch
-Asha Rao,asha.rao@vybeschool.test,Batch 01
-Ravi Kumar,ravi.kumar@vybeschool.test,Batch 01
+name,email,username,password
+Asha Rao,asha.rao@vybeschool.test,,
+Ravi Kumar,ravi.kumar@vybeschool.test,ravi.kumar,Welcome@123

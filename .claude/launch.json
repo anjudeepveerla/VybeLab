@@ -1,1 +1,4 @@
-{"version":"0.0.1","configurations":[{"name":"vybelab","runtimeExecutable":"python3","runtimeArgs":["server.py","--port","8740"],"port":8740}]}
+{"version":"0.0.1","configurations":[
+  {"name":"vybelab-api","runtimeExecutable":"uv","runtimeArgs":["run","uvicorn","app.main:app","--app-dir","backend","--reload","--port","8000"],"port":8000},
+  {"name":"vybelab-web","runtimeExecutable":"npm","runtimeArgs":["--prefix","frontend","run","dev"],"port":5173}
+]}

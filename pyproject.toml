@@ -1,0 +1,24 @@
+[project]
+name = "vybelab"
+version = "0.1.0"
+description = "VybeLab: student portal, mentor dashboard and admin panel (FastAPI backend)"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.115",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.0",
+    "tzdata>=2026.6",
+    "uvicorn[standard]>=0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["backend"]
+testpaths = ["backend/tests"]

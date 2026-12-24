@@ -1,11 +1,11 @@
 // VybeLab offline support.
 // Keeps the student portal and the Python editor working when the page is reloaded
 // while the internet (or the VybeLab server) is down. API calls are never cached here:
-// the portal keeps its own copy of the data it needs (see portal.html).
-const PAGES = "vl-pages-v1";        // portal page, styles, scripts: refreshed from the network when it's there
-const FILES = "vl-files-v1";        // Python runtime, fonts, pictures: never change, so kept as they are
+// the portal keeps its own copy of the data it needs (see src/portal/net.ts).
+const PAGES = "vl-pages-v2";        // portal page and Python worker: refreshed from the network when it's there
+const FILES = "vl-files-v2";        // Python runtime, fonts, pictures, built /assets/ (hashed names): never change
 
-const PAGE_FILES = ["/portal", "/app.css", "/py-worker.mjs"];
+const PAGE_FILES = ["/portal", "/py-worker.mjs"];
 const RUNTIME_FILES = [
   "/fonts/sometype-mono.woff2", "/img/sorry-pal.gif", "/img/left-portal.gif",
   "/pyodide/pyodide.mjs", "/pyodide/pyodide.asm.mjs", "/pyodide/pyodide.asm.wasm",
@@ -14,9 +14,13 @@ const RUNTIME_FILES = [
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
-    await (await caches.open(PAGES)).addAll(PAGE_FILES);
+    const pages = await caches.open(PAGES);
+    await pages.addAll(PAGE_FILES);
     const files = await caches.open(FILES);
-    for (const url of RUNTIME_FILES) {
+    // the portal page's built styles and scripts (their names change with every build)
+    const html = await (await pages.match("/portal")).text();
+    const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]))];
+    for (const url of [...RUNTIME_FILES, ...assets]) {
       if (!(await files.match(url))) await files.add(url);
     }
     await self.skipWaiting();
@@ -49,7 +53,7 @@ self.addEventListener("fetch", event => {
   if (req.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
 
   // Never-changing files: from the cache, fetched once (Python packages added later are kept too).
-  if (/^\/(pyodide|fonts|img)\//.test(url.pathname)) {
+  if (/^\/(pyodide|fonts|img|assets)\//.test(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(FILES);
       const hit = await cache.match(req, { ignoreSearch: true });
@@ -61,9 +65,9 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // The student portal page, styles and scripts: newest from the server, saved copy when offline.
+  // The student portal page and the Python worker: newest from the server, saved copy when offline.
   const isPortalPage = req.mode === "navigate" && /^\/(portal|login|app)\/?$/.test(url.pathname);
-  const isAsset = /^\/(app\.css|py-worker\.mjs)$/.test(url.pathname);
+  const isAsset = url.pathname === "/py-worker.mjs";
   if (!isPortalPage && !isAsset) return;
   const key = isPortalPage ? "/portal" : url.pathname;
   event.respondWith((async () => {
